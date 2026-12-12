@@ -1,0 +1,44 @@
+{% load i18n %}
+{% get_current_language as LANGUAGE_CODE %}
+<header class="tb-topbar">
+  <!-- Zone 1: Mobile Menu Trigger + Active Branch Selector -->
+  <div class="d-flex align-items-center gap-2 min-w-0">
+    <button type="button" class="btn btn-sm btn-outline-secondary d-lg-none" data-bs-toggle="offcanvas" data-bs-target="#tbMobileDrawer" aria-label="{% trans 'Open menu' %}">
+      <i class="bi bi-list"></i>
+    </button>
+    <span class="fw-bold d-lg-none text-nowrap">TallyBox</span>
+
+    <form method="get" action="" class="d-none d-sm-flex align-items-center gap-2">
+      <i class="bi bi-building text-body-secondary"></i>
+      <select name="branch" onchange="this.form.submit()" class="form-select form-select-sm" aria-label="{% trans 'Branch scope' %}">
+        {% for branch in branches %}
+          <option value="{{ branch.id }}" {% if branch.id == active_branch.id %}selected{% endif %}>
+            {{ branch.name }}
+          </option>
+        {% empty %}
+          <option selected>{{ active_branch.name|default:"Zamalek Flagship" }}</option>
+        {% endfor %}
+      </select>
+    </form>
+  </div>
+
+  <!-- Zone 2: Utility Controls + Single Primary CTA -->
+  <div class="d-flex align-items-center gap-2 flex-shrink-0">
+    <form action="{% url 'set_language' %}" method="post" class="m-0">
+      {% csrf_token %}
+      <input name="next" type="hidden" value="{{ request.get_full_path }}">
+      <input name="language" type="hidden" value="{% if LANGUAGE_CODE == 'ar' %}en{% else %}ar{% endif %}">
+      <button type="submit" class="btn btn-sm btn-outline-secondary fw-semibold text-nowrap" style="min-height: 38px;">
+        {% if LANGUAGE_CODE == 'ar' %}EN{% else %}عربي{% endif %}
+      </button>
+    </form>
+
+    <button type="button" class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center justify-content-center" style="width: 38px; height: 38px;" data-tb-toggle-theme aria-label="{% trans 'Toggle theme' %}">
+      <i class="bi bi-circle-half"></i>
+    </button>
+
+    <a href="{% url 'pos_terminal' %}" class="btn btn-sm tb-btn-primary d-inline-flex align-items-center px-3 text-nowrap">
+      {% trans "Open POS" %}
+    </a>
+  </div>
+</header>

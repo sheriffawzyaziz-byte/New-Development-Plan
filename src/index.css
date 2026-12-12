@@ -1,0 +1,105 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --tb-bg: #F5F7F6;
+  --tb-s1: #FFFFFF;
+  --tb-s2: #EBF0ED;
+  --tb-ln: #D8E2DC;
+  --tb-tx: #0E1715;
+  --tb-mu: #52635D;
+  --tb-ac: #059669;
+  --tb-ac-hover: #047857;
+  --tb-ac-contrast: #FFFFFF;
+  --tb-pos: #059669;
+  --tb-wn: #D97706;
+  --tb-ng: #DC2626;
+  --tb-font-sans: "Plus Jakarta Sans", "Cairo", system-ui, sans-serif;
+  --tb-font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+.dark {
+  color-scheme: dark;
+  --tb-bg: #0B1215;
+  --tb-s1: #111A1E;
+  --tb-s2: #172328;
+  --tb-ln: #23333A;
+  --tb-tx: #EEF4F2;
+  --tb-mu: #8EA19B;
+  --tb-ac: #10B981;
+  --tb-ac-hover: #34D399;
+  --tb-ac-contrast: #062118;
+  --tb-pos: #34D399;
+  --tb-wn: #FBBF24;
+  --tb-ng: #FB7185;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--tb-bg);
+    color: var(--tb-tx);
+    font-family: var(--tb-font-sans);
+    transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+    letter-spacing: -0.015em;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-mono-num {
+    font-family: var(--tb-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Subtle dark-mode optical tracking boost for legibility */
+  .dark body {
+    letter-spacing: 0.005em;
+  }
+
+  /* Accessible focus ring */
+  :focus-visible {
+    outline: 2px solid var(--tb-ac);
+    outline-offset: 2px;
+  }
+}
+
+/* Custom slim scrollbars for dense hospitality POS & tables */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--tb-mu) 30%, transparent);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--tb-mu) 55%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

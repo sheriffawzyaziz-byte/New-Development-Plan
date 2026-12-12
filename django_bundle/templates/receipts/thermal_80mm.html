@@ -1,0 +1,67 @@
+{% load static i18n %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{ order.invoice_number|default:order.order_number }}</title>
+  <link rel="stylesheet" href="{% static 'css/tallybox-tokens.css' %}">
+  <link rel="stylesheet" href="{% static 'css/tallybox-bootstrap5.css' %}">
+</head>
+<body class="p-3 bg-light">
+  <div class="text-center mb-3 d-print-none">
+    <button type="button" onclick="window.print()" class="btn btn-sm btn-dark">{% trans "Print 80mm Receipt" %}</button>
+  </div>
+
+  <div class="tb-thermal-paper">
+    <div class="text-center border-bottom pb-2 mb-2">
+      <div class="fw-bold fs-6">TALLYBOX HOSPITALITY</div>
+      <div>{{ order.branch.name }}</div>
+      <div class="small">{{ order.created_at|date:"Y-m-d H:i" }}</div>
+      {% if is_reprint %}
+        <div class="fw-bold mt-1">[ REPRINT / نسخة مكررة ]</div>
+      {% endif %}
+    </div>
+
+    <div class="d-flex justify-content-between mb-2">
+      <span>Order: {{ order.order_number }}</span>
+      <span>{% if order.invoice_number %}{{ order.invoice_number }}{% else %}PROFORMA{% endif %}</span>
+    </div>
+
+    <div class="border-top border-bottom py-2 my-2">
+      {% for line in order.items.all %}
+        {% if line.status != 'voided' %}
+          <div class="d-flex justify-content-between">
+            <span>{{ line.quantity }}x {{ line.name }}</span>
+            <span>{{ line.line_total|floatformat:2 }}</span>
+          </div>
+        {% endif %}
+      {% endfor %}
+    </div>
+
+    <div class="d-flex flex-column gap-1">
+      <div class="d-flex justify-content-between">
+        <span>Subtotal</span>
+        <span>{{ totals.subtotal|floatformat:2 }}</span>
+      </div>
+      {% if totals.discount_amount > 0 %}
+        <div class="d-flex justify-content-between">
+          <span>Discount ({{ order.discount_percentage }}%)</span>
+          <span>-{{ totals.discount_amount|floatformat:2 }}</span>
+        </div>
+      {% endif %}
+      <div class="d-flex justify-content-between">
+        <span>VAT (14%)</span>
+        <span>{{ totals.vat_amount|floatformat:2 }}</span>
+      </div>
+      <div class="d-flex justify-content-between fw-bold border-top pt-1 mt-1">
+        <span>TOTAL</span>
+        <span>{{ totals.total|floatformat:2 }} EGP</span>
+      </div>
+    </div>
+
+    <div class="text-center mt-3 pt-2 border-top">
+      Thank you for dining with us · tallybox.org
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,233 @@
+/* ==========================================================================
+   TallyBox — Bootstrap 5 Hospitality App Shell & Modules
+   Drop into: static/css/tallybox-bootstrap5.css
+   Uses CSS logical properties so LTR (EN) & RTL (AR) mirror automatically.
+   ========================================================================== */
+
+.tb-app-shell {
+  display: flex;
+  min-height: 100vh;
+  background-color: var(--tb-bg);
+  color: var(--tb-tx);
+}
+
+/* ---------- Collapsible Sidebar (248px -> 74px) ---------- */
+.tb-sidebar {
+  width: 248px;
+  flex-shrink: 0;
+  background-color: var(--tb-s1);
+  border-inline-end: 1px solid var(--tb-ln);
+  display: flex;
+  flex-direction: column;
+  transition: width 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.tb-sidebar.is-collapsed {
+  width: 74px;
+}
+
+.tb-sidebar.is-collapsed .tb-nav-label,
+.tb-sidebar.is-collapsed .tb-nav-group-title,
+.tb-sidebar.is-collapsed .tb-brand-wordmark,
+.tb-sidebar.is-collapsed .tb-cashier-meta,
+.tb-sidebar.is-collapsed .tb-nav-count {
+  display: none !important;
+}
+
+.tb-sidebar-header {
+  height: 60px;
+  padding-inline: 1rem;
+  border-bottom: 1px solid var(--tb-ln);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tb-brand-mark {
+  width: 36px;
+  height: 36px;
+  border-radius: 0.75rem;
+  background-color: var(--tb-ac);
+  color: var(--tb-ac-contrast);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.tb-nav-group-title {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--tb-mu);
+  padding: 0 0.75rem 0.35rem;
+}
+
+.tb-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.75rem;
+  color: var(--tb-mu);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.tb-nav-link:hover {
+  background-color: var(--tb-s2);
+  color: var(--tb-tx);
+}
+
+.tb-nav-link.active {
+  background-color: color-mix(in srgb, var(--tb-ac) 14%, transparent);
+  color: var(--tb-ac);
+  font-weight: 600;
+}
+
+/* ---------- Sticky Top Operational Bar ---------- */
+.tb-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 1020;
+  height: 60px;
+  background-color: color-mix(in srgb, var(--tb-s1) 94%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--tb-ln);
+  padding-inline: 1.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.tb-btn-primary {
+  background-color: var(--tb-ac);
+  border-color: var(--tb-ac);
+  color: var(--tb-ac-contrast);
+  font-weight: 600;
+  min-height: 38px;
+  white-space: nowrap;
+}
+
+.tb-btn-primary:hover,
+.tb-btn-primary:focus-visible {
+  background-color: var(--tb-ac-hover);
+  border-color: var(--tb-ac-hover);
+  color: var(--tb-ac-contrast);
+}
+
+/* ---------- Hairline Single-Elevation Surfaces ---------- */
+.tb-surface {
+  background-color: var(--tb-s1);
+  border: 1px solid var(--tb-ln);
+  border-radius: 1rem;
+}
+
+.tb-surface-muted {
+  background-color: var(--tb-s2);
+  border: 1px solid var(--tb-ln);
+  border-radius: 0.75rem;
+}
+
+.tb-kpi-value {
+  font-family: var(--tb-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* ---------- POS Split Workspace ---------- */
+.tb-pos-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 390px;
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.tb-pos-item-card {
+  background-color: var(--tb-s1);
+  border: 1px solid var(--tb-ln);
+  border-radius: 0.875rem;
+  padding: 0.875rem;
+  cursor: pointer;
+  transition: border-color 150ms ease, transform 150ms ease;
+}
+
+.tb-pos-item-card:hover {
+  border-color: var(--tb-ac);
+  transform: translateY(-1px);
+}
+
+/* ---------- KDS Kitchen Display Board ---------- */
+.tb-kds-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 1rem;
+}
+
+.tb-kds-ticket {
+  background-color: var(--tb-s1);
+  border: 1px solid var(--tb-ln);
+  border-radius: 1rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.tb-kds-ticket-urgent {
+  border-color: var(--tb-wn);
+}
+
+/* ---------- Mobile Bottom Nav (<= 15% height) ---------- */
+.tb-mobile-nav {
+  height: 64px;
+  background-color: color-mix(in srgb, var(--tb-s1) 96%, transparent);
+  backdrop-filter: blur(10px);
+  border-top: 1px solid var(--tb-ln);
+  z-index: 1030;
+}
+
+@media (max-width: 991.98px) {
+  .tb-pos-grid {
+    grid-template-columns: 1fr;
+  }
+  .tb-main-canvas {
+    padding-bottom: 5.5rem !important;
+  }
+}
+
+/* ---------- 80mm Thermal Receipt Print Media ---------- */
+.tb-thermal-paper {
+  width: 302px;
+  max-width: 100%;
+  margin-inline: auto;
+  background: #ffffff;
+  color: #111827;
+  font-family: var(--tb-font-mono);
+  font-size: 12px;
+  padding: 14px;
+  border: 1px dashed #cbd5e1;
+}
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  .tb-thermal-paper,
+  .tb-thermal-paper * {
+    visibility: visible !important;
+  }
+  .tb-thermal-paper {
+    position: fixed;
+    inset-inline-start: 0;
+    top: 0;
+    width: 80mm;
+    border: none;
+    padding: 4mm;
+  }
+}

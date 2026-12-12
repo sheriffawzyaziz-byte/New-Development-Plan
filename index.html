@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en" dir="ltr" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TallyBox — Hospitality &amp; Restaurant Operations</title>
+    <meta
+      name="description"
+      content="Hospitality & Restaurant Operations Platform uniting dining room POS, kitchen display (KDS), recipe-level inventory, purchasing, QR digital menus, and shift financials."
+    />
+    <meta property="og:title" content="TallyBox — Hospitality &amp; Restaurant Operations" />
+    <meta
+      property="og:description"
+      content="Hospitality & Restaurant Operations Platform uniting dining room POS, kitchen display (KDS), recipe-level inventory, purchasing, QR digital menus, and shift financials."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (() => {
+        try {
+          const savedTheme = localStorage.getItem('store-theme');
+          const theme = savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'dark';
+          const root = document.documentElement;
+          root.classList.toggle('dark', theme === 'dark');
+          root.dataset.theme = theme;
+          const savedLocale = localStorage.getItem('tallybox-locale');
+          if (savedLocale === 'ar' || savedLocale === 'en') {
+            root.lang = savedLocale;
+            root.dir = savedLocale === 'ar' ? 'rtl' : 'ltr';
+          }
+        } catch {
+          // Ignore storage restrictions
+        }
+      })();
+    </script>
+  </head>
+  <body class="antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

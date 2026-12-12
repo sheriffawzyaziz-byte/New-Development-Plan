@@ -1,0 +1,89 @@
+{% load static i18n %}
+{% get_current_language as LANGUAGE_CODE %}
+{% get_current_language_bidi as LANGUAGE_BIDI %}
+<!doctype html>
+<html lang="{{ LANGUAGE_CODE|default:'en' }}" dir="{% if LANGUAGE_BIDI %}rtl{% else %}ltr{% endif %}" data-bs-theme="dark" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <title>{% block title %}TallyBox — Hospitality Operations{% endblock %}</title>
+
+  <!-- Fonts: Plus Jakarta Sans + Cairo (Arabic) + JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Bootstrap 5.3 CSS (switches automatically between LTR and RTL) -->
+  {% if LANGUAGE_BIDI %}
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.rtl.min.css">
+  {% else %}
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+  {% endif %}
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+  <!-- TallyBox Design Tokens & Layout Styles -->
+  <link rel="stylesheet" href="{% static 'css/tallybox-tokens.css' %}">
+  <link rel="stylesheet" href="{% static 'css/tallybox-bootstrap5.css' %}">
+  {% block extra_css %}{% endblock %}
+
+  <!-- Prevent Light/Dark Flash Before First Paint -->
+  <script>
+    (() => {
+      try {
+        const t = localStorage.getItem('store-theme') === 'light' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-bs-theme', t);
+        document.documentElement.classList.toggle('dark', t === 'dark');
+      } catch (_) {}
+    })();
+  </script>
+</head>
+<body>
+  <div class="tb-app-shell">
+    {% include 'partials/_sidebar.html' %}
+
+    <div class="flex-grow-1 min-w-0 d-flex flex-column">
+      {% include 'partials/_topbar.html' %}
+
+      <main class="tb-main-canvas flex-grow-1 p-3 p-lg-4 container-fluid" style="max-width: 1600px;">
+        {% if messages %}
+          <div class="mb-3 d-flex flex-column gap-2" aria-live="polite">
+            {% for message in messages %}
+              <div class="alert alert-{{ message.tags|default:'info' }} alert-dismissible fade show mb-0 border" role="alert">
+                {{ message }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="{% trans 'Close' %}"></button>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="tb-mobile-nav d-lg-none fixed-bottom d-grid" style="grid-template-columns: repeat(4, 1fr);" aria-label="{% trans 'Mobile navigation' %}">
+    <a href="{% url 'dashboard' %}" class="d-flex flex-column align-items-center justify-content-center text-decoration-none small {% if active_nav == 'dashboard' %}text-success fw-semibold{% else %}text-body-secondary{% endif %}">
+      <i class="bi bi-speedometer2 fs-5"></i>
+      <span>{% trans "Dashboard" %}</span>
+    </a>
+    <a href="{% url 'pos_terminal' %}" class="d-flex flex-column align-items-center justify-content-center text-decoration-none small {% if active_nav == 'pos' %}text-success fw-semibold{% else %}text-body-secondary{% endif %}">
+      <i class="bi bi-bag-check fs-5"></i>
+      <span>{% trans "POS" %}</span>
+    </a>
+    <a href="{% url 'tables_floor' %}" class="d-flex flex-column align-items-center justify-content-center text-decoration-none small {% if active_nav == 'tables' %}text-success fw-semibold{% else %}text-body-secondary{% endif %}">
+      <i class="bi bi-grid-1x2 fs-5"></i>
+      <span>{% trans "Tables" %}</span>
+    </a>
+    <a href="{% url 'orders_kds' %}" class="d-flex flex-column align-items-center justify-content-center text-decoration-none small {% if active_nav == 'orders' %}text-success fw-semibold{% else %}text-body-secondary{% endif %}">
+      <i class="bi bi-receipt fs-5"></i>
+      <span>{% trans "Orders" %}</span>
+    </a>
+  </nav>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="{% static 'js/tallybox-shell.js' %}"></script>
+  {% block extra_js %}{% endblock %}
+</body>
+</html>

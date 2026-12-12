@@ -1,0 +1,70 @@
+{% extends 'base.html' %}
+{% load i18n %}
+
+{% block title %}TallyBox — {% trans "Orders & KDS" %}{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column gap-3">
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <div>
+      <h1 class="h4 fw-bold mb-0">{% trans "Kitchen Display & Orders" %}</h1>
+      <div class="small text-body-secondary">{% trans "Single-tap item progression across kitchen printer stations" %}</div>
+    </div>
+
+    <div class="btn-group btn-group-sm" role="group" aria-label="{% trans 'Printer stations' %}">
+      <a href="?station=all" class="btn {% if station == 'all' %}btn-success{% else %}btn-outline-secondary{% endif %}">{% trans "All Stations" %}</a>
+      <a href="?station=hot" class="btn {% if station == 'hot' %}btn-success{% else %}btn-outline-secondary{% endif %}">{% trans "Hot Kitchen" %}</a>
+      <a href="?station=bar" class="btn {% if station == 'bar' %}btn-success{% else %}btn-outline-secondary{% endif %}">{% trans "Barista Bar" %}</a>
+      <a href="?station=pastry" class="btn {% if station == 'pastry' %}btn-success{% else %}btn-outline-secondary{% endif %}">{% trans "Pastry Station" %}</a>
+    </div>
+  </div>
+
+  <div class="tb-kds-grid">
+    {% for order in kds_orders %}
+      <article class="tb-kds-ticket {% if order.is_urgent %}tb-kds-ticket-urgent{% endif %} p-3 gap-3">
+        <div class="d-flex align-items-center justify-content-between border-bottom pb-2">
+          <div>
+            <div class="font-mono-num fw-bold">{{ order.order_number }}</div>
+            <div class="small text-body-secondary">
+              {{ order.table_name|default:order.get_order_type_display }} · {{ order.created_at|time:"H:i" }}
+            </div>
+          </div>
+          <span class="badge text-bg-secondary">{{ order.get_status_display }}</span>
+        </div>
+
+        <ul class="list-unstyled d-flex flex-column gap-2 mb-0 flex-grow-1">
+          {% for line in order.items.all %}
+            <li class="d-flex align-items-start justify-content-between gap-2 small">
+              <div>
+                <span class="font-mono-num fw-bold">{{ line.quantity }}×</span>
+                <span class="{% if line.status == 'voided' %}text-decoration-line-through text-body-secondary{% endif %}">{{ line.name }}</span>
+                {% if line.note %}
+                  <div class="text-warning" style="font-size: 11px;">{{ line.note }}</div>
+                {% endif %}
+              </div>
+              <form method="post" action="{% url 'kds_advance_item' line.id %}" class="m-0">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size: 11px;">
+                  {{ line.get_status_display }}
+                </button>
+              </form>
+            </li>
+          {% endfor %}
+        </ul>
+
+        <div class="d-flex gap-2 pt-2 border-top">
+          <form method="post" action="{% url 'kds_bump_order' order.id %}" class="flex-grow-1 m-0">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-sm tb-btn-primary w-100">{% trans "Bump Ready" %}</button>
+          </form>
+          <a href="{% url 'receipt_preview' order.id %}" class="btn btn-sm btn-outline-secondary">{% trans "Receipt" %}</a>
+        </div>
+      </article>
+    {% empty %}
+      <div class="tb-surface p-5 text-center text-body-secondary w-100">
+        {% trans "No active kitchen tickets right now." %}
+      </div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

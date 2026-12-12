@@ -1,0 +1,113 @@
+/* ==========================================================================
+   TallyBox — Design Tokens & Bootstrap 5.3 Theme Bridge
+   Drop into: static/css/tallybox-tokens.css
+   Supports: Light Mode (:root), Dark Mode ([data-bs-theme="dark"]), EN/AR RTL
+   ========================================================================== */
+
+:root,
+[data-bs-theme="light"] {
+  color-scheme: light;
+  --tb-bg: #F5F7F6;
+  --tb-s1: #FFFFFF;
+  --tb-s2: #EBF0ED;
+  --tb-ln: #D8E2DC;
+  --tb-tx: #0E1715;
+  --tb-mu: #52635D;
+  --tb-ac: #059669;
+  --tb-ac-hover: #047857;
+  --tb-ac-contrast: #FFFFFF;
+  --tb-pos: #059669;
+  --tb-wn: #D97706;
+  --tb-ng: #DC2626;
+  --tb-font-sans: "Plus Jakarta Sans", "Cairo", system-ui, -apple-system, sans-serif;
+  --tb-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Bootstrap 5.3 variable mappings */
+  --bs-body-bg: var(--tb-bg);
+  --bs-body-color: var(--tb-tx);
+  --bs-body-font-family: var(--tb-font-sans);
+  --bs-secondary-color: var(--tb-mu);
+  --bs-tertiary-bg: var(--tb-s2);
+  --bs-border-color: var(--tb-ln);
+  --bs-border-color-translucent: rgba(14, 23, 21, 0.1);
+  --bs-primary: #059669;
+  --bs-primary-rgb: 5, 150, 105;
+  --bs-success: #059669;
+  --bs-warning: #D97706;
+  --bs-danger: #DC2626;
+  --bs-card-bg: var(--tb-s1);
+  --bs-card-border-color: var(--tb-ln);
+  --bs-modal-bg: var(--tb-s1);
+  --bs-dropdown-bg: var(--tb-s1);
+  --bs-table-bg: transparent;
+  --bs-table-color: var(--tb-tx);
+  --bs-table-border-color: var(--tb-ln);
+  --bs-focus-ring-color: rgba(5, 150, 105, 0.25);
+}
+
+.dark,
+[data-bs-theme="dark"] {
+  color-scheme: dark;
+  --tb-bg: #0B1215;
+  --tb-s1: #111A1E;
+  --tb-s2: #172328;
+  --tb-ln: #23333A;
+  --tb-tx: #EEF4F2;
+  --tb-mu: #8EA19B;
+  --tb-ac: #10B981;
+  --bs-primary: #10B981;
+  --bs-primary-rgb: 16, 185, 129;
+  --tb-ac-hover: #34D399;
+  --tb-ac-contrast: #062118;
+  --tb-pos: #34D399;
+  --tb-wn: #FBBF24;
+  --tb-ng: #FB7185;
+
+  --bs-body-bg: var(--tb-bg);
+  --bs-body-color: var(--tb-tx);
+  --bs-secondary-color: var(--tb-mu);
+  --bs-tertiary-bg: var(--tb-s2);
+  --bs-border-color: var(--tb-ln);
+  --bs-border-color-translucent: rgba(238, 244, 242, 0.12);
+  --bs-card-bg: var(--tb-s1);
+  --bs-card-border-color: var(--tb-ln);
+  --bs-modal-bg: var(--tb-s1);
+  --bs-dropdown-bg: var(--tb-s1);
+  --bs-table-bg: transparent;
+  --bs-table-color: var(--tb-tx);
+  --bs-table-border-color: var(--tb-ln);
+}
+
+html,
+body {
+  background-color: var(--tb-bg);
+  color: var(--tb-tx);
+  font-family: var(--tb-font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4 {
+  text-wrap: balance;
+  letter-spacing: -0.015em;
+}
+
+.tabular-nums,
+.font-mono-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-mono-num {
+  font-family: var(--tb-font-mono);
+}
+
+:focus-visible {
+  outline: 2px solid var(--tb-ac);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

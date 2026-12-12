@@ -1,0 +1,124 @@
+{% extends 'base.html' %}
+{% load i18n %}
+
+{% block title %}TallyBox — {% trans "Dashboard" %}{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column gap-4">
+  <!-- Header & Date Range Filter Bar -->
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+    <div>
+      <h1 class="h4 fw-bold mb-1">{% trans "Operations Overview" %}</h1>
+      <div class="small text-body-secondary">
+        {{ active_branch.name|default:"All Branches" }} · {% trans "Business day open" %} · {{ date_from }} → {{ date_to }}
+      </div>
+    </div>
+
+    <form method="get" class="d-flex flex-wrap align-items-center gap-2">
+      <div class="btn-group btn-group-sm" role="group" aria-label="{% trans 'Date Presets' %}">
+        <a href="?preset=today" class="btn {% if preset == 'today' %}btn-success{% else %}btn-outline-secondary{% endif %} text-nowrap">{% trans "Today" %}</a>
+        <a href="?preset=7d" class="btn {% if preset == '7d' %}btn-success{% else %}btn-outline-secondary{% endif %} text-nowrap">{% trans "7 Days" %}</a>
+        <a href="?preset=all" class="btn {% if preset == 'all' %}btn-success{% else %}btn-outline-secondary{% endif %} text-nowrap">{% trans "All" %}</a>
+      </div>
+
+      <input type="date" name="from" value="{{ date_from }}" class="form-control form-control-sm font-mono-num" style="width: auto;" aria-label="{% trans 'From date' %}">
+      <input type="date" name="to" value="{{ date_to }}" class="form-control form-control-sm font-mono-num" style="width: auto;" aria-label="{% trans 'To date' %}">
+      <button type="submit" class="btn btn-sm btn-outline-secondary text-nowrap">{% trans "Apply" %}</button>
+      <a href="?from={{ date_from }}&to={{ date_to }}&export=csv" class="btn btn-sm btn-outline-secondary text-nowrap">
+        <i class="bi bi-download me-1"></i> {% trans "Export CSV" %}
+      </a>
+    </form>
+  </div>
+
+  <!-- Primary KPI Grid -->
+  <div class="row g-3">
+    <div class="col-12 col-sm-6 col-xl-3">
+      <div class="tb-surface p-3 h-100">
+        <div class="small text-body-secondary mb-2">{% trans "Net sales" %}</div>
+        <div class="tb-kpi-value text-success" dir="ltr">{{ metrics.net_sales|floatformat:2 }} EGP</div>
+        <div class="small text-body-secondary mt-1">{{ metrics.orders_count }} {% trans "paid orders" %}</div>
+      </div>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-3">
+      <div class="tb-surface p-3 h-100">
+        <div class="small text-body-secondary mb-2">{% trans "Average check" %}</div>
+        <div class="tb-kpi-value" dir="ltr">{{ metrics.average_check|floatformat:2 }} EGP</div>
+        <div class="small text-body-secondary mt-1">{% trans "Net sales ÷ paid orders" %}</div>
+      </div>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-3">
+      <div class="tb-surface p-3 h-100">
+        <div class="small text-body-secondary mb-2">{% trans "Voided items (pre-tax)" %}</div>
+        <div class="tb-kpi-value text-danger" dir="ltr">{{ metrics.voided_total|floatformat:2 }} EGP</div>
+        <div class="small text-body-secondary mt-1">{% trans "Audited cancellations" %}</div>
+      </div>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-3">
+      <div class="tb-surface p-3 h-100">
+        <div class="small text-body-secondary mb-2">{% trans "Open operations" %}</div>
+        <div class="tb-kpi-value">{{ metrics.open_orders_count }}</div>
+        <div class="small text-body-secondary mt-1">{{ metrics.active_tables_count }} {% trans "active tables" %}</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Recent Settled Orders & Payment Mix -->
+  <div class="row g-3">
+    <div class="col-12 col-xl-8">
+      <div class="tb-surface p-3">
+        <div class="d-flex align-items-center justify-content-between mb-3">
+          <h2 class="h6 fw-bold mb-0">{% trans "Recent sales" %}</h2>
+          <a href="{% url 'orders_kds' %}" class="small text-decoration-none">{% trans "View all orders" %}</a>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <thead>
+              <tr class="text-body-secondary small">
+                <th>{% trans "Order" %}</th>
+                <th>{% trans "Channel" %}</th>
+                <th>{% trans "Waiter" %}</th>
+                <th class="text-end">{% trans "Total" %}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for order in recent_orders %}
+                <tr>
+                  <td class="font-mono-num fw-semibold">{{ order.order_number }}</td>
+                  <td class="small">{{ order.get_order_type_display }}</td>
+                  <td class="small">{{ order.waiter_name }}</td>
+                  <td class="text-end font-mono-num fw-semibold" dir="ltr">{{ order.total_amount|floatformat:2 }} EGP</td>
+                </tr>
+              {% empty %}
+                <tr>
+                  <td colspan="4" class="text-center text-body-secondary py-4">{% trans "No paid orders in this date range." %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-12 col-xl-4">
+      <div class="tb-surface p-3 h-100">
+        <h2 class="h6 fw-bold mb-3">{% trans "Payment breakdown" %}</h2>
+        <div class="d-flex flex-column gap-3">
+          {% for pm in payment_mix %}
+            <div>
+              <div class="d-flex justify-content-between small mb-1">
+                <span>{{ pm.label }}</span>
+                <span class="font-mono-num fw-semibold" dir="ltr">{{ pm.amount|floatformat:2 }} EGP</span>
+              </div>
+              <div class="progress" style="height: 6px;">
+                <div class="progress-bar bg-success" style="width: {{ pm.share_pct }}%"></div>
+              </div>
+            </div>
+          {% empty %}
+            <div class="small text-body-secondary">{% trans "No tender records yet." %}</div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

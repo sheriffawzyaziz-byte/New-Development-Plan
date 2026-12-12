@@ -1,0 +1,6 @@
+{
+  "name": "TallyBox",
+  "description": "Hospitality & Restaurant Operations Platform uniting dining room POS, kitchen display (KDS), recipe-level inventory, purchasing, QR digital menus, and shift financials.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

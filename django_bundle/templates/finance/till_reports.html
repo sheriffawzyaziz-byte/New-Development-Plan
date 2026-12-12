@@ -1,0 +1,144 @@
+{% extends 'base.html' %}
+{% load i18n %}
+
+{% block title %}TallyBox — {% trans "Till & Financial Reports" %}{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column gap-4">
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+    <div>
+      <h1 class="h4 fw-bold mb-1">{% trans "Till, Cash & Financial Reports" %}</h1>
+      <div class="small text-body-secondary">{% trans "Drawer reconciliation, returns ledger, item voids, and manager-approved discounts" %}</div>
+    </div>
+
+    <ul class="nav nav-pills gap-1 p-1 tb-surface-muted" role="tablist">
+      <li class="nav-item">
+        <button class="nav-link active btn-sm" data-bs-toggle="tab" data-bs-target="#tab-till" type="button">{% trans "Shift Till & Drawer" %}</button>
+      </li>
+      <li class="nav-item">
+        <button class="nav-link btn-sm" data-bs-toggle="tab" data-bs-target="#tab-returns" type="button">{% trans "Returns & Voids" %}</button>
+      </li>
+      <li class="nav-item">
+        <button class="nav-link btn-sm" data-bs-toggle="tab" data-bs-target="#tab-discounts" type="button">{% trans "Discounts & Audit" %}</button>
+      </li>
+    </ul>
+  </div>
+
+  <div class="tab-content">
+    <!-- Tab 1: Active Till -->
+    <div class="tab-pane fade show active" id="tab-till">
+      <div class="row g-3">
+        <div class="col-12 col-lg-7">
+          <div class="tb-surface p-3">
+            <h2 class="h6 fw-bold mb-3">{% trans "Active Cash Drawer" %}</h2>
+            {% if active_till %}
+              <div class="row g-2 mb-3">
+                <div class="col-6 col-md-3">
+                  <div class="tb-surface-muted p-2">
+                    <div class="small text-body-secondary">{% trans "Opening" %}</div>
+                    <div class="font-mono-num fw-bold" dir="ltr">{{ active_till.opening_amount|floatformat:2 }}</div>
+                  </div>
+                </div>
+                <div class="col-6 col-md-3">
+                  <div class="tb-surface-muted p-2">
+                    <div class="small text-body-secondary">{% trans "Cash Sales" %}</div>
+                    <div class="font-mono-num fw-bold text-success" dir="ltr">{{ active_till.cash_sales|floatformat:2 }}</div>
+                  </div>
+                </div>
+                <div class="col-6 col-md-3">
+                  <div class="tb-surface-muted p-2">
+                    <div class="small text-body-secondary">{% trans "Cash Refunds" %}</div>
+                    <div class="font-mono-num fw-bold text-danger" dir="ltr">{{ active_till.cash_refunds|floatformat:2 }}</div>
+                  </div>
+                </div>
+                <div class="col-6 col-md-3">
+                  <div class="tb-surface-muted p-2">
+                    <div class="small text-body-secondary">{% trans "Expected Cash" %}</div>
+                    <div class="font-mono-num fw-bold" dir="ltr">{{ active_till.expected_cash|floatformat:2 }}</div>
+                  </div>
+                </div>
+              </div>
+            {% else %}
+              <p class="small text-body-secondary mb-0">{% trans "No open till session for this branch." %}</p>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="col-12 col-lg-5">
+          <div class="tb-surface p-3">
+            <h2 class="h6 fw-bold mb-3">{% trans "Close Shift & Reconcile" %}</h2>
+            <form method="post" action="{% url 'close_till' %}" class="d-flex flex-column gap-2">
+              {% csrf_token %}
+              <label class="form-label small mb-0">{% trans "Counted Drawer Cash (EGP)" %}</label>
+              <input type="number" step="0.01" name="counted_cash" required class="form-control font-mono-num">
+              <button type="submit" class="btn tb-btn-primary mt-2">{% trans "Close & Reconcile Till" %}</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 2: Returns & Voids -->
+    <div class="tab-pane fade" id="tab-returns">
+      <div class="tb-surface p-3">
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <thead>
+              <tr class="small text-body-secondary">
+                <th>{% trans "Order" %}</th>
+                <th>{% trans "Reason" %}</th>
+                <th>{% trans "Method" %}</th>
+                <th>{% trans "Approved By" %}</th>
+                <th class="text-end">{% trans "Amount" %}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in returns_ledger %}
+                <tr>
+                  <td class="font-mono-num fw-semibold">{{ row.order_number }}</td>
+                  <td class="small">{{ row.return_reason }}</td>
+                  <td class="small">{{ row.return_method }}</td>
+                  <td class="small">{{ row.return_approved_by }}</td>
+                  <td class="text-end font-mono-num text-danger fw-semibold" dir="ltr">{{ row.amount|floatformat:2 }} EGP</td>
+                </tr>
+              {% empty %}
+                <tr><td colspan="5" class="text-center text-body-secondary py-4">{% trans "No returns in selected period." %}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 3: Modified & Approved Discounts -->
+    <div class="tab-pane fade" id="tab-discounts">
+      <div class="tb-surface p-3">
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <thead>
+              <tr class="small text-body-secondary">
+                <th>{% trans "Order" %}</th>
+                <th>{% trans "Discount Rule" %}</th>
+                <th>{% trans "Approved By" %}</th>
+                <th class="text-end">{% trans "Discount Value" %}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in discount_audit %}
+                <tr>
+                  <td class="font-mono-num fw-semibold">{{ row.order_number }}</td>
+                  <td class="small">{{ row.discount_name }} ({{ row.discount_percentage }}%)</td>
+                  <td class="small">{{ row.approved_by|default:"Standard POS" }}</td>
+                  <td class="text-end font-mono-num text-danger fw-semibold" dir="ltr">-{{ row.discount_amount|floatformat:2 }} EGP</td>
+                </tr>
+              {% empty %}
+                <tr><td colspan="4" class="text-center text-body-secondary py-4">{% trans "No discounted orders in selected period." %}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

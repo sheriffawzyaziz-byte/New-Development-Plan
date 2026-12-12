@@ -1,0 +1,91 @@
+{% load i18n %}
+<!-- Desktop Collapsible Sidebar -->
+<aside id="tb-desktop-sidebar" class="tb-sidebar d-none d-lg-flex" aria-label="{% trans 'Primary Navigation' %}">
+  <div class="tb-sidebar-header">
+    <a href="{% url 'dashboard' %}" class="d-flex align-items-center gap-2 text-decoration-none text-body min-w-0">
+      <span class="tb-brand-mark">TB</span>
+      <span class="tb-brand-wordmark fw-bold fs-6 text-nowrap">TallyBox</span>
+    </a>
+    <button type="button" class="btn btn-sm btn-link text-body-secondary p-1" data-tb-toggle-sidebar aria-label="{% trans 'Toggle sidebar' %}">
+      <i class="bi bi-layout-sidebar-inset"></i>
+    </button>
+  </div>
+
+  <nav class="flex-grow-1 overflow-auto p-3 d-flex flex-column gap-4">
+    <div>
+      <div class="tb-nav-group-title">{% trans "Front of House" %}</div>
+      <div class="d-flex flex-column gap-1">
+        <a href="{% url 'dashboard' %}" class="tb-nav-link {% if active_nav == 'dashboard' %}active{% endif %}">
+          <i class="bi bi-speedometer2"></i>
+          <span class="tb-nav-label flex-grow-1">{% trans "Dashboard" %}</span>
+        </a>
+        <a href="{% url 'pos_terminal' %}" class="tb-nav-link {% if active_nav == 'pos' %}active{% endif %}">
+          <i class="bi bi-bag-check"></i>
+          <span class="tb-nav-label flex-grow-1">{% trans "Point of Sale" %}</span>
+        </a>
+        <a href="{% url 'tables_floor' %}" class="tb-nav-link {% if active_nav == 'tables' %}active{% endif %}">
+          <i class="bi bi-grid-1x2"></i>
+          <span class="tb-nav-label flex-grow-1">{% trans "Tables & Floor" %}</span>
+        </a>
+        <a href="{% url 'orders_kds' %}" class="tb-nav-link {% if active_nav == 'orders' %}active{% endif %}">
+          <i class="bi bi-clipboard2-check"></i>
+          <span class="tb-nav-label flex-grow-1">{% trans "Orders & KDS" %}</span>
+          {% if open_orders_count %}
+            <span class="tb-nav-count badge text-bg-secondary font-mono-num">{{ open_orders_count }}</span>
+          {% endif %}
+        </a>
+      </div>
+    </div>
+
+    <div class="pt-3 border-top">
+      <div class="tb-nav-group-title">{% trans "Back of House" %}</div>
+      <div class="d-flex flex-column gap-1">
+        <a href="{% url 'menu_studio' %}" class="tb-nav-link {% if active_nav == 'menu' %}active{% endif %}">
+          <i class="bi bi-cup-hot"></i>
+          <span class="tb-nav-label flex-grow-1">{% trans "Menu & Studio" %}</span>
+        </a>
+        <a href="{% url 'till_reports' %}" class="tb-nav-link {% if active_nav == 'finance' %}active{% endif %}">
+          <i class="bi bi-bank"></i>
+          <span class="tb-nav-label flex-grow-1">{% trans "Till & Finance" %}</span>
+        </a>
+        <a href="{% url 'inventory_supply' %}" class="tb-nav-link {% if active_nav == 'inventory' %}active{% endif %}">
+          <i class="bi bi-boxes"></i>
+          <span class="tb-nav-label flex-grow-1">{% trans "Inventory & Supply" %}</span>
+          {% if low_stock_count %}
+            <span class="tb-nav-count badge text-bg-danger font-mono-num">{{ low_stock_count }}</span>
+          {% endif %}
+        </a>
+      </div>
+    </div>
+  </nav>
+
+  <div class="p-3 border-top">
+    <div class="d-flex align-items-center gap-2">
+      <span class="rounded-3 d-inline-flex align-items-center justify-content-center fw-bold small bg-body-tertiary" style="width: 34px; height: 34px; flex-shrink: 0;">
+        {{ request.user.get_full_name|default:request.user.username|slice:":2"|upper }}
+      </span>
+      <div class="tb-cashier-meta min-w-0">
+        <div class="small fw-semibold text-truncate">{{ request.user.get_full_name|default:request.user.username }}</div>
+        <div class="text-body-secondary" style="font-size: 11px;">{{ active_branch.name|default:"Main Branch" }}</div>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<!-- Mobile Offcanvas Drawer -->
+<div class="offcanvas offcanvas-start" tabindex="-1" id="tbMobileDrawer" aria-labelledby="tbMobileDrawerLabel">
+  <div class="offcanvas-header border-bottom">
+    <h5 class="offcanvas-title fw-bold" id="tbMobileDrawerLabel">TallyBox</h5>
+    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="{% trans 'Close' %}"></button>
+  </div>
+  <div class="offcanvas-body d-flex flex-column gap-2">
+    <a href="{% url 'dashboard' %}" class="tb-nav-link">{% trans "Dashboard" %}</a>
+    <a href="{% url 'pos_terminal' %}" class="tb-nav-link">{% trans "Point of Sale" %}</a>
+    <a href="{% url 'tables_floor' %}" class="tb-nav-link">{% trans "Tables & Floor" %}</a>
+    <a href="{% url 'orders_kds' %}" class="tb-nav-link">{% trans "Orders & KDS" %}</a>
+    <hr>
+    <a href="{% url 'menu_studio' %}" class="tb-nav-link">{% trans "Menu & Studio" %}</a>
+    <a href="{% url 'till_reports' %}" class="tb-nav-link">{% trans "Till & Finance" %}</a>
+    <a href="{% url 'inventory_supply' %}" class="tb-nav-link">{% trans "Inventory & Supply" %}</a>
+  </div>
+</div>
