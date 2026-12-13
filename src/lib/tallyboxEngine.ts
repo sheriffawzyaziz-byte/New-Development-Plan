@@ -21,6 +21,8 @@ export const VAT_RATE = 0.14;
 export interface OrderTotals {
   subtotal: number;
   discountAmount: number;
+  flatDiscountAmount: number;
+  totalDiscountAmount: number;
   taxableAmount: number;
   vatAmount: number;
   total: number;
@@ -47,9 +49,24 @@ export function computeLineUnitTotal(
   return roundMoney(unitPrice + deltaSum);
 }
 
+export function getOrderFlatDiscount(
+  order: Pick<RestaurantOrder, 'promoDiscountAmount' | 'pointsDiscountAmount'>
+): number {
+  return roundMoney((order.promoDiscountAmount ?? 0) + (order.pointsDiscountAmount ?? 0));
+}
+
+export function computeMaxRedeemablePoints(
+  customerPointsBalance: number,
+  remainingPreTaxAmount: number
+): number {
+  if (customerPointsBalance <= 0 || remainingPreTaxAmount <= 0) return 0;
+  return Math.max(0, Math.min(Math.floor(customerPointsBalance), Math.floor(remainingPreTaxAmount)));
+}
+
 export function computeOrderTotals(
   items: Pick<OrderLineItem, 'unitPrice' | 'quantity' | 'modifiers' | 'status'>[],
-  discountPercentage = 0
+  discountPercentage = 0,
+  flatDiscountAmount = 0
 ): OrderTotals {
   let subtotal = 0;
   let itemCount = 0;
@@ -64,13 +81,18 @@ export function computeOrderTotals(
   subtotal = roundMoney(subtotal);
   const clampedDiscount = Math.min(100, Math.max(0, discountPercentage));
   const discountAmount = roundMoney(subtotal * (clampedDiscount / 100));
-  const taxableAmount = roundMoney(Math.max(0, subtotal - discountAmount));
+  const afterPct = roundMoney(Math.max(0, subtotal - discountAmount));
+  const appliedFlatDiscount = roundMoney(Math.min(afterPct, Math.max(0, flatDiscountAmount)));
+  const totalDiscountAmount = roundMoney(discountAmount + appliedFlatDiscount);
+  const taxableAmount = roundMoney(Math.max(0, subtotal - totalDiscountAmount));
   const vatAmount = roundMoney(taxableAmount * VAT_RATE);
   const total = roundMoney(taxableAmount + vatAmount);
 
   return {
     subtotal,
     discountAmount,
+    flatDiscountAmount: appliedFlatDiscount,
+    totalDiscountAmount,
     taxableAmount,
     vatAmount,
     total,
@@ -94,10 +116,11 @@ export function computeSplitChecks(
   splitMethod: SplitMethod,
   checkCount: number,
   percentages?: number[],
-  itemAssignments?: Record<string, number>
+  itemAssignments?: Record<string, number>,
+  flatDiscountAmount = 0
 ): SplitCheck[] {
   const count = Math.max(2, Math.min(20, Math.floor(checkCount)));
-  const totals = computeOrderTotals(items, discountPercentage);
+  const totals = computeOrderTotals(items, discountPercentage, flatDiscountAmount);
   const activeItems = items.filter((i) => i.status !== 'voided');
 
   if (splitMethod === 'equal') {
@@ -428,7 +451,7 @@ export function computeDashboardMetrics(
   const recentSales: (RestaurantOrder & { netTotal: number })[] = [];
 
   for (const order of paidOrders) {
-    const totals = computeOrderTotals(order.items, order.discountPercentage);
+    const totals = computeOrderTotals(order.items, order.discountPercentage, getOrderFlatDiscount(order));
     netSalesTotal += totals.total;
 
     const hr = new Date(order.createdAt).getHours();
@@ -625,7 +648,7 @@ export function computeOperationalReports(
   let paidOrdersCount = 0;
 
   for (const order of scoped) {
-    const totals = computeOrderTotals(order.items, order.discountPercentage);
+    const totals = computeOrderTotals(order.items, order.discountPercentage, getOrderFlatDiscount(order));
 
     if (order.status === 'paid') {
       paidOrdersCount += 1;
@@ -756,7 +779,7 @@ export function buildOrdersCsv(orders: RestaurantOrder[], branchId: string | 'al
   ];
 
   const rows = scoped.map((o) => {
-    const t = computeOrderTotals(o.items, o.discountPercentage);
+    const t = computeOrderTotals(o.items, o.discountPercentage, getOrderFlatDiscount(o));
     return [
       o.orderNumber,
       o.invoiceNumber ?? '',

@@ -1,0 +1,422 @@
+{
+  "entities": {
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Root restaurant tenant workspace owning all branch operational subcollections",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "seeded": { "type": "boolean" },
+        "ownerEmail": { "type": "string", "maxLength": 160 },
+        "lastSyncedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "seeded", "createdAt", "updatedAt"]
+    },
+    "WorkspaceOrder": {
+      "title": "WorkspaceOrder",
+      "description": "POS, table, QR, or delivery restaurant order with items, payments, split checks, and CRM/promo/loyalty discounts",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "invoiceNumber": { "type": "string", "maxLength": 40 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "source": { "type": "string", "enum": ["pos", "qr"] },
+        "orderType": { "type": "string", "enum": ["dine_in", "takeaway", "delivery"] },
+        "status": { "type": "string", "enum": ["draft", "queued", "preparing", "ready", "served", "paid", "voided", "returned"] },
+        "tableId": { "type": "string", "maxLength": 64 },
+        "tableName": { "type": "string", "maxLength": 64 },
+        "guestCount": { "type": "number" },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "customerTier": { "type": "string", "enum": ["bronze", "silver", "gold", "platinum"] },
+        "deliveryAddress": { "type": "string", "maxLength": 300 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "discountId": { "type": "string", "maxLength": 64 },
+        "discountName": { "type": "string", "maxLength": 120 },
+        "discountPercentage": { "type": "number" },
+        "discountApprovedBy": { "type": "string", "maxLength": 120 },
+        "promoCodeId": { "type": "string", "maxLength": 128 },
+        "promoCodeText": { "type": "string", "maxLength": 40 },
+        "promoDiscountAmount": { "type": "number" },
+        "pointsRedeemed": { "type": "number" },
+        "pointsDiscountAmount": { "type": "number" },
+        "pointsEarned": { "type": "number" },
+        "waiterName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "businessCreatedAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "returnedAt": { "type": "string", "maxLength": 64 },
+        "returnReason": { "type": "string", "maxLength": 300 },
+        "returnMethod": { "type": "string", "enum": ["cash", "card", "wallet"] },
+        "returnApprovedBy": { "type": "string", "maxLength": 120 },
+        "items": { "type": "array" },
+        "splitChecks": { "type": "array" },
+        "payments": { "type": "array" },
+        "printerJobs": { "type": "array" },
+        "guestCheckPrinted": { "type": "boolean" },
+        "receiptPrinted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workspaceId", "orderNumber", "branchId", "source", "orderType", "status", "discountPercentage", "waiterName", "businessCreatedAt", "items", "payments", "printerJobs", "guestCheckPrinted", "receiptPrinted", "createdAt", "updatedAt"]
+    },
+    "WorkspaceTillSession": {
+      "title": "WorkspaceTillSession",
+      "description": "Cash register shift session with opening float, cash sales/refunds, operations, and closing count",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "cashboxName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "openedBy": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "openedAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "closedAt": { "type": "string", "maxLength": 64 },
+        "businessDate": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "openingAmount": { "type": "number" },
+        "cashSales": { "type": "number" },
+        "cashRefunds": { "type": "number" },
+        "countedClosingAmount": { "type": "number" },
+        "operations": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workspaceId", "branchId", "cashboxName", "openedBy", "openedAt", "businessDate", "status", "openingAmount", "cashSales", "cashRefunds", "operations", "createdAt", "updatedAt"]
+    },
+    "WorkspaceCustomer": {
+      "title": "WorkspaceCustomer",
+      "description": "CRM guest profile with loyalty tier, points balance, and lifetime spend",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nameAr": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 160 },
+        "tier": { "type": "string", "enum": ["bronze", "silver", "gold", "platinum"] },
+        "pointsBalance": { "type": "number" },
+        "totalSpend": { "type": "number" },
+        "ordersCount": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "joinedDate": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "favoriteItems": { "type": "array" },
+        "tags": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workspaceId", "name", "phone", "tier", "pointsBalance", "totalSpend", "ordersCount", "joinedDate", "createdAt", "updatedAt"]
+    },
+    "WorkspacePromoCode": {
+      "title": "WorkspacePromoCode",
+      "description": "Promotional discount code configuration and usage count",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nameAr": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "discountType": { "type": "string", "enum": ["percentage", "fixed_amount"] },
+        "discountValue": { "type": "number" },
+        "minOrderAmount": { "type": "number" },
+        "maxDiscountAmount": { "type": "number" },
+        "expiryDate": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "isActive": { "type": "boolean" },
+        "usageCount": { "type": "number" },
+        "maxUsage": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workspaceId", "code", "name", "nameAr", "discountType", "discountValue", "expiryDate", "isActive", "usageCount", "createdAt", "updatedAt"]
+    },
+    "WorkspaceLoyaltyTransaction": {
+      "title": "WorkspaceLoyaltyTransaction",
+      "description": "Immutable loyalty points ledger entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["earned", "redeemed", "adjusted"] },
+        "points": { "type": "number" },
+        "amountEGP": { "type": "number" },
+        "businessCreatedAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workspaceId", "customerId", "customerName", "type", "points", "businessCreatedAt", "createdAt", "updatedAt"]
+    },
+    "WorkspaceMenuItem": {
+      "title": "WorkspaceMenuItem",
+      "description": "Menu item availability, pricing, digital menu publishing, and recipe definition",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sku": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nameAr": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "descriptionAr": { "type": "string", "maxLength": 400 },
+        "familyCategoryId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "price": { "type": "number" },
+        "printerStation": { "type": "string", "enum": ["Hot Kitchen", "Barista Bar", "Pastry Station"] },
+        "modifierGroupIds": { "type": "array" },
+        "recipe": { "type": "array" },
+        "isAvailable": { "type": "boolean" },
+        "isFeatured": { "type": "boolean" },
+        "imageUrl": { "type": "string", "maxLength": 400 },
+        "isCombo": { "type": "boolean" },
+        "comboItems": { "type": "array" },
+        "publishedInDigitalMenu": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workspaceId", "sku", "name", "nameAr", "description", "descriptionAr", "familyCategoryId", "price", "printerStation", "modifierGroupIds", "recipe", "isAvailable", "publishedInDigitalMenu", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "WorkspaceFamilyCategory": {
+      "title": "WorkspaceFamilyCategory",
+      "description": "Menu sub-category ordering",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "majorCategoryId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nameAr": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workspaceId", "majorCategoryId", "name", "nameAr", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "WorkspaceSku": {
+      "title": "WorkspaceSku",
+      "description": "Raw material inventory SKU with WAC cost and live stock balance",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nameAr": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "unit": { "type": "string", "enum": ["kg", "g", "L", "ml", "pcs"] },
+        "balance": { "type": "number" },
+        "minStock": { "type": "number" },
+        "wacCost": { "type": "number" },
+        "supplierName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workspaceId", "branchId", "code", "name", "nameAr", "category", "unit", "balance", "minStock", "wacCost", "supplierName", "createdAt", "updatedAt"]
+    },
+    "WorkspacePurchaseOrder": {
+      "title": "WorkspacePurchaseOrder",
+      "description": "Supplier purchase order and receiving state",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "poNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "supplierName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["draft", "ordered", "received"] },
+        "expectedDate": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "totalAmount": { "type": "number" },
+        "itemsCount": { "type": "number" },
+        "items": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "receivedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workspaceId", "poNumber", "branchId", "supplierName", "status", "expectedDate", "totalAmount", "itemsCount", "createdAt", "updatedAt"]
+    },
+    "WorkspaceStocktakeSession": {
+      "title": "WorkspaceStocktakeSession",
+      "description": "Physical inventory count and variance reconciliation log",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sessionNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "businessCreatedAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "auditorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "totalVarianceValue": { "type": "number" },
+        "shortCount": { "type": "number" },
+        "overCount": { "type": "number" },
+        "balancedCount": { "type": "number" },
+        "items": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workspaceId", "sessionNumber", "branchId", "businessCreatedAt", "auditorName", "totalVarianceValue", "shortCount", "overCount", "balancedCount", "items", "createdAt", "updatedAt"]
+    },
+    "WorkspaceWasteRecord": {
+      "title": "WorkspaceWasteRecord",
+      "description": "Recorded kitchen waste and shrinkage log",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "skuId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "skuName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "skuNameAr": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "unitCost": { "type": "number" },
+        "totalLoss": { "type": "number" },
+        "reason": { "type": "string", "enum": ["expired", "prep_error", "spillage", "quality_inspection"] },
+        "notes": { "type": "string", "maxLength": 300 },
+        "recordedAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workspaceId", "branchId", "skuId", "skuName", "skuNameAr", "quantity", "unit", "unitCost", "totalLoss", "reason", "recordedAt", "recordedBy", "createdAt", "updatedAt"]
+    },
+    "WorkspaceStaffMember": {
+      "title": "WorkspaceStaffMember",
+      "description": "Staff roster member with role, branch assignment, hourly rate, and live clock status",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nameAr": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["Cashier", "Shift Supervisor", "Branch Manager", "Kitchen Chef", "Waiter"] },
+        "roleAr": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "pin": { "type": "string", "minLength": 4, "maxLength": 12 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "phone": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "hourlyRate": { "type": "number" },
+        "status": { "type": "string", "enum": ["clocked_in", "clocked_out"] },
+        "lastClockIn": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workspaceId", "name", "nameAr", "role", "roleAr", "pin", "branchId", "phone", "hourlyRate", "status", "createdAt", "updatedAt"]
+    },
+    "WorkspaceAttendanceRecord": {
+      "title": "WorkspaceAttendanceRecord",
+      "description": "Staff clock-in and clock-out attendance shift log",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "staffName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "clockInTime": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "clockOutTime": { "type": "string", "maxLength": 64 },
+        "totalHours": { "type": "number" },
+        "status": { "type": "string", "enum": ["clocked_in", "clocked_out"] },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workspaceId", "staffId", "staffName", "branchId", "clockInTime", "status", "createdAt", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Explicit RBAC administrator allowlist document",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 }
+      },
+      "required": ["uid", "email"]
+    }
+  },
+  "firestore": {
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Root restaurant workspace metadata owned by authenticated operator"
+    },
+    "/workspaces/{workspaceId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/WorkspaceOrder" },
+      "description": "Live POS, table, QR, and delivery orders"
+    },
+    "/workspaces/{workspaceId}/tillSessions/{tillId}": {
+      "schema": { "$ref": "#/entities/WorkspaceTillSession" },
+      "description": "Branch till register sessions and cash drops/pickups"
+    },
+    "/workspaces/{workspaceId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/WorkspaceCustomer" },
+      "description": "CRM guest profiles and loyalty points balances"
+    },
+    "/workspaces/{workspaceId}/promoCodes/{promoId}": {
+      "schema": { "$ref": "#/entities/WorkspacePromoCode" },
+      "description": "Promotional discount codes and usage tracking"
+    },
+    "/workspaces/{workspaceId}/loyaltyTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/WorkspaceLoyaltyTransaction" },
+      "description": "Loyalty points earned, redeemed, and manual adjustments"
+    },
+    "/workspaces/{workspaceId}/menuItems/{itemId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMenuItem" },
+      "description": "Menu catalog availability, digital publish toggle, and recipe links"
+    },
+    "/workspaces/{workspaceId}/familyCategories/{catId}": {
+      "schema": { "$ref": "#/entities/WorkspaceFamilyCategory" },
+      "description": "Menu sub-category ordering"
+    },
+    "/workspaces/{workspaceId}/skus/{skuId}": {
+      "schema": { "$ref": "#/entities/WorkspaceSku" },
+      "description": "Raw material inventory SKUs and weighted average costs"
+    },
+    "/workspaces/{workspaceId}/purchaseOrders/{poId}": {
+      "schema": { "$ref": "#/entities/WorkspacePurchaseOrder" },
+      "description": "Supplier purchase orders and receiving records"
+    },
+    "/workspaces/{workspaceId}/stocktakeSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/WorkspaceStocktakeSession" },
+      "description": "Physical inventory count sessions"
+    },
+    "/workspaces/{workspaceId}/wasteRecords/{wasteId}": {
+      "schema": { "$ref": "#/entities/WorkspaceWasteRecord" },
+      "description": "Kitchen waste and shrinkage records"
+    },
+    "/workspaces/{workspaceId}/staffMembers/{staffId}": {
+      "schema": { "$ref": "#/entities/WorkspaceStaffMember" },
+      "description": "Staff roster, PINs, and live shift clock status"
+    },
+    "/workspaces/{workspaceId}/attendanceRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/WorkspaceAttendanceRecord" },
+      "description": "Staff shift clock-in and clock-out logs"
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Server-side / rules-verified admin UID allowlist"
+    }
+  }
+}

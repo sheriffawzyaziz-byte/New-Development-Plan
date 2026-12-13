@@ -12,9 +12,14 @@ import {
   Utensils,
   Lock,
   ShoppingBag,
+  UserPlus,
+  Tag,
+  Award,
 } from 'lucide-react';
 import type {
   CashierUser,
+  Customer,
+  CustomerTier,
   DiningTable,
   DiscountRule,
   FamilyCategory,
@@ -24,15 +29,20 @@ import type {
   ModifierGroup,
   OrderLineItem,
   OrderType,
+  PromoCode,
   RestaurantOrder,
   SelectedModifier,
   TillSession,
 } from '../types/tallybox';
 import {
   computeLineUnitTotal,
+  computeLoyaltyPointsEarned,
+  computeMaxRedeemablePoints,
   computeOrderTotals,
   formatMoney,
   requiresManagerApproval,
+  roundMoney,
+  validateAndApplyPromoCode,
 } from '../lib/tallyboxEngine';
 import { t } from '../lib/i18n';
 
@@ -49,20 +59,36 @@ interface PosViewProps {
   discounts: DiscountRule[];
   tables: DiningTable[];
   openOrders: RestaurantOrder[];
+  customers: Customer[];
+  promoCodes: PromoCode[];
   preselectedTableId: string | null;
   addingToOrder: RestaurantOrder | null;
   onCancelAddToOrder: () => void;
   onOpenTillScreen: () => void;
+  onQuickAddCustomer: (payload: {
+    name: string;
+    nameAr?: string;
+    phone: string;
+    tier: CustomerTier;
+  }) => Customer;
   onSubmitOrder: (payload: {
     orderType: OrderType;
     tableId?: string;
     guestCount?: number;
+    customerId?: string;
     customerName?: string;
+    customerPhone?: string;
+    customerTier?: CustomerTier;
     deliveryAddress?: string;
     notes?: string;
     discountId: string;
     discountName?: string;
     discountPercentage: number;
+    promoCodeId?: string;
+    promoCodeText?: string;
+    promoDiscountAmount?: number;
+    pointsRedeemed?: number;
+    pointsDiscountAmount?: number;
     items: OrderLineItem[];
   }) => string;
   onAddItemsToExistingOrder: (orderId: string, items: OrderLineItem[]) => void;
@@ -82,10 +108,13 @@ export const PosView: React.FC<PosViewProps> = ({
   discounts,
   tables,
   openOrders,
+  customers,
+  promoCodes,
   preselectedTableId,
   addingToOrder,
   onCancelAddToOrder,
   onOpenTillScreen,
+  onQuickAddCustomer,
   onSubmitOrder,
   onAddItemsToExistingOrder,
   onRequestPayment,
@@ -116,6 +145,23 @@ export const PosView: React.FC<PosViewProps> = ({
   );
   const [guestCount, setGuestCount] = useState<number>(2);
   const [customerName, setCustomerName] = useState('');
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
+  const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
+
+  // Quick-add customer modal state
+  const [quickAddModalOpen, setQuickAddModalOpen] = useState(false);
+  const [quickCustName, setQuickCustName] = useState('');
+  const [quickCustNameAr, setQuickCustNameAr] = useState('');
+  const [quickCustPhone, setQuickCustPhone] = useState('');
+  const [quickCustTier, setQuickCustTier] = useState<CustomerTier>('bronze');
+  const [quickCustError, setQuickCustError] = useState('');
+
+  // Promo code & loyalty redemption state
+  const [promoInput, setPromoInput] = useState('');
+  const [appliedPromoCode, setAppliedPromoCode] = useState<string | null>(null);
+  const [promoFeedback, setPromoFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pointsToRedeemInput, setPointsToRedeemInput] = useState<string>('0');
+
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [orderNotes, setOrderNotes] = useState('');
   const [selectedDiscountId, setSelectedDiscountId] = useState<string>('disc-none');
@@ -154,11 +200,68 @@ export const PosView: React.FC<PosViewProps> = ({
     });
   }, [menuItems, familyCategories, selectedMajorId, selectedFamilyId, searchQuery]);
 
+  const selectedCustomer = useMemo(
+    () => (selectedCustomerId ? customers.find((c) => c.id === selectedCustomerId) ?? null : null),
+    [customers, selectedCustomerId]
+  );
+
+  const customerSearchMatches = useMemo(() => {
+    const q = customerName.trim().toLowerCase();
+    if (!q) return customers.slice(0, 4);
+    return customers
+      .filter((c) => {
+        const hay = `${c.name} ${c.nameAr ?? ''} ${c.phone}`.toLowerCase();
+        return hay.includes(q);
+      })
+      .slice(0, 5);
+  }, [customers, customerName]);
+
   const activeDiscount = discounts.find((d) => d.id === selectedDiscountId) ?? discounts[0];
-  const totals = useMemo(
-    () => computeOrderTotals(cartLines, activeDiscount?.percentage ?? 0),
+  const baseTotals = useMemo(
+    () => computeOrderTotals(cartLines, activeDiscount?.percentage ?? 0, 0),
     [cartLines, activeDiscount]
   );
+
+  const promoEvaluation = useMemo(() => {
+    if (!appliedPromoCode) return null;
+    const promoObj = promoCodes.find(
+      (p) => p.code.toUpperCase() === appliedPromoCode.toUpperCase() && p.isActive
+    );
+    const res = validateAndApplyPromoCode(baseTotals.taxableAmount, appliedPromoCode, promoCodes);
+    return {
+      ...res,
+      promoObj,
+    };
+  }, [appliedPromoCode, baseTotals.taxableAmount, promoCodes]);
+
+  const appliedPromoDiscount = promoEvaluation?.isValid ? promoEvaluation.discountAmount : 0;
+
+  const maxRedeemablePoints = useMemo(() => {
+    if (!selectedCustomer) return 0;
+    const preTaxRemaining = Math.max(0, baseTotals.taxableAmount - appliedPromoDiscount);
+    return computeMaxRedeemablePoints(selectedCustomer.pointsBalance, preTaxRemaining);
+  }, [selectedCustomer, baseTotals.taxableAmount, appliedPromoDiscount]);
+
+  const parsedRedeemPts = Math.max(0, Math.floor(Number.parseInt(pointsToRedeemInput, 10) || 0));
+  const effectivePointsRedeemed = selectedCustomer
+    ? Math.min(parsedRedeemPts, maxRedeemablePoints)
+    : 0;
+  const pointsDiscountAmount = roundMoney(effectivePointsRedeemed); // 1 point = 1 EGP
+
+  const totals = useMemo(
+    () =>
+      computeOrderTotals(
+        cartLines,
+        activeDiscount?.percentage ?? 0,
+        roundMoney(appliedPromoDiscount + pointsDiscountAmount)
+      ),
+    [cartLines, activeDiscount, appliedPromoDiscount, pointsDiscountAmount]
+  );
+
+  const estimatedEarnedPoints = useMemo(() => {
+    if (!selectedCustomer || totals.total <= 0) return 0;
+    return computeLoyaltyPointsEarned(totals.total, selectedCustomer.tier);
+  }, [selectedCustomer, totals.total]);
 
   const addConfiguredLine = (
     item: MenuItem,
@@ -295,6 +398,75 @@ export const PosView: React.FC<PosViewProps> = ({
     );
   };
 
+  const handleApplyPromo = () => {
+    const cleaned = promoInput.trim().toUpperCase();
+    if (!cleaned) {
+      setPromoFeedback({
+        ok: false,
+        text: isAr ? 'أدخل كود الخصم أولاً' : 'Enter a promo code first',
+      });
+      return;
+    }
+    const res = validateAndApplyPromoCode(baseTotals.taxableAmount, cleaned, promoCodes);
+    if (!res.isValid) {
+      setAppliedPromoCode(null);
+      setPromoFeedback({
+        ok: false,
+        text: isAr ? `الكود ${cleaned} غير صالح أو لم يبلغ الحد الأدنى` : res.message,
+      });
+      return;
+    }
+    setAppliedPromoCode(cleaned);
+    setPromoFeedback({
+      ok: true,
+      text: isAr
+        ? `تم تطبيق ${cleaned} (-${formatMoney(res.discountAmount)})`
+        : `${cleaned} applied (-${formatMoney(res.discountAmount)})`,
+    });
+  };
+
+  const handleClearPromo = () => {
+    setAppliedPromoCode(null);
+    setPromoInput('');
+    setPromoFeedback(null);
+  };
+
+  const handleAttachCustomer = (cust: Customer) => {
+    setSelectedCustomerId(cust.id);
+    setCustomerName(cust.name);
+    setCustomerDropdownOpen(false);
+    setPointsToRedeemInput('0');
+  };
+
+  const handleDetachCustomer = () => {
+    setSelectedCustomerId(null);
+    setCustomerName('');
+    setPointsToRedeemInput('0');
+  };
+
+  const handleSaveQuickCustomer = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickCustName.trim() || !quickCustPhone.trim()) {
+      setQuickCustError(
+        isAr ? 'يرجى إدخال اسم العميل ورقم الهاتف' : 'Please enter guest name and phone number'
+      );
+      return;
+    }
+    const created = onQuickAddCustomer({
+      name: quickCustName.trim(),
+      nameAr: quickCustNameAr.trim() || undefined,
+      phone: quickCustPhone.trim(),
+      tier: quickCustTier,
+    });
+    handleAttachCustomer(created);
+    setQuickAddModalOpen(false);
+    setQuickCustName('');
+    setQuickCustNameAr('');
+    setQuickCustPhone('');
+    setQuickCustTier('bronze');
+    setQuickCustError('');
+  };
+
   const handleSendOrder = (openPaymentAfter = false) => {
     if (cartLines.length === 0) return;
 
@@ -311,17 +483,30 @@ export const PosView: React.FC<PosViewProps> = ({
       orderType,
       tableId: orderType === 'dine_in' ? tableId || undefined : undefined,
       guestCount: orderType === 'dine_in' ? guestCount : undefined,
-      customerName: customerName.trim() || undefined,
+      customerId: selectedCustomer?.id,
+      customerName: selectedCustomer ? selectedCustomer.name : customerName.trim() || undefined,
+      customerPhone: selectedCustomer?.phone,
+      customerTier: selectedCustomer?.tier,
       deliveryAddress: orderType === 'delivery' ? deliveryAddress.trim() || undefined : undefined,
       notes: orderNotes.trim() || undefined,
       discountId: activeDiscount.id,
       discountName: activeDiscount.percentage > 0 ? activeDiscount.name : undefined,
       discountPercentage: activeDiscount.percentage,
+      promoCodeId: appliedPromoDiscount > 0 ? promoEvaluation?.promoObj?.id : undefined,
+      promoCodeText: appliedPromoDiscount > 0 ? promoEvaluation?.promoObj?.code : undefined,
+      promoDiscountAmount: appliedPromoDiscount > 0 ? appliedPromoDiscount : undefined,
+      pointsRedeemed: effectivePointsRedeemed > 0 ? effectivePointsRedeemed : undefined,
+      pointsDiscountAmount: pointsDiscountAmount > 0 ? pointsDiscountAmount : undefined,
       items: cartLines,
     });
 
     setCartLines([]);
+    setSelectedCustomerId(null);
     setCustomerName('');
+    setPromoInput('');
+    setAppliedPromoCode(null);
+    setPromoFeedback(null);
+    setPointsToRedeemInput('0');
     setDeliveryAddress('');
     setOrderNotes('');
     setSelectedDiscountId('disc-none');
@@ -367,211 +552,399 @@ export const PosView: React.FC<PosViewProps> = ({
         </div>
       </div>
 
-      {/* Order Context Controls */}
-      {!addingToOrder && (
-        <div className="p-3.5 border-b border-[var(--tb-ln)] space-y-3 bg-[var(--tb-s2)]/40">
-          {/* Segmented Order Type */}
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--tb-bg)] border border-[var(--tb-ln)]">
-            {(
-              [
-                { id: 'dine_in', label: t(locale, 'dineIn') },
-                { id: 'takeaway', label: t(locale, 'takeaway') },
-                { id: 'delivery', label: t(locale, 'delivery') },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setOrderType(opt.id)}
-                className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                  orderType === opt.id
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-[var(--tb-mu)] hover:text-[var(--tb-tx)]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          {orderType === 'dine_in' && (
-            <div className="grid grid-cols-3 gap-2">
-              <div className="col-span-2">
-                <label htmlFor="pos-table-select" className="block text-[11px] font-medium text-[var(--tb-mu)] mb-1">
-                  {t(locale, 'selectTable')}
-                </label>
-                <select
-                  id="pos-table-select"
-                  value={tableId}
-                  onChange={(e) => setTableId(e.target.value)}
-                  className="w-full min-h-[40px] px-2.5 rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-s1)] text-xs font-semibold"
+      {/* Scrollable Ticket Body: Order Context + Cart Lines */}
+      <div className="flex-1 min-h-0 overflow-y-auto flex flex-col">
+        {/* Order Context Controls */}
+        {!addingToOrder && (
+          <div className="p-3.5 border-b border-[var(--tb-ln)] space-y-2.5 bg-[var(--tb-s2)]/40 shrink-0">
+            {/* Segmented Order Type */}
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--tb-bg)] border border-[var(--tb-ln)]">
+              {(
+                [
+                  { id: 'dine_in', label: t(locale, 'dineIn') },
+                  { id: 'takeaway', label: t(locale, 'takeaway') },
+                  { id: 'delivery', label: t(locale, 'delivery') },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setOrderType(opt.id)}
+                  className={`min-h-[36px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                    orderType === opt.id
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-[var(--tb-mu)] hover:text-[var(--tb-tx)]'
+                  }`}
                 >
-                  {branchTables.map((tb) => {
-                    const busy = occupiedTableMap.get(tb.id);
-                    return (
-                      <option key={tb.id} value={tb.id}>
-                        {tb.name} ({tb.capacity} {isAr ? 'مقعد' : 'seats'}) {busy ? `· ${busy.orderNumber}` : ''}
-                      </option>
-                    );
-                  })}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-[var(--tb-mu)] mb-1">
-                  {t(locale, 'guestCount')}
-                </label>
-                <div className="flex items-center justify-between min-h-[40px] px-1.5 rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-s1)]">
-                  <button
-                    type="button"
-                    aria-label={isAr ? 'تقليل الضيوف' : 'Decrease guests'}
-                    onClick={() => setGuestCount((g) => Math.max(1, g - 1))}
-                    className="h-7 w-7 flex items-center justify-center rounded-lg hover:bg-[var(--tb-s2)]"
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {orderType === 'dine_in' && (
+              <div className="grid grid-cols-3 gap-2">
+                <div className="col-span-2">
+                  <label htmlFor="pos-table-select" className="block text-[11px] font-medium text-[var(--tb-mu)] mb-1">
+                    {t(locale, 'selectTable')}
+                  </label>
+                  <select
+                    id="pos-table-select"
+                    value={tableId}
+                    onChange={(e) => setTableId(e.target.value)}
+                    className="w-full min-h-[38px] px-2.5 rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-s1)] text-xs font-semibold"
                   >
-                    <Minus className="h-3.5 w-3.5" />
-                  </button>
-                  <span className="font-mono-num text-xs font-bold">{guestCount}</span>
-                  <button
-                    type="button"
-                    aria-label={isAr ? 'زيادة الضيوف' : 'Increase guests'}
-                    onClick={() => setGuestCount((g) => Math.min(20, g + 1))}
-                    className="h-7 w-7 flex items-center justify-center rounded-lg hover:bg-[var(--tb-s2)]"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </button>
+                    {branchTables.map((tb) => {
+                      const busy = occupiedTableMap.get(tb.id);
+                      return (
+                        <option key={tb.id} value={tb.id}>
+                          {tb.name} ({tb.capacity} {isAr ? 'مقعد' : 'seats'}) {busy ? `· ${busy.orderNumber}` : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
                 </div>
-              </div>
-            </div>
-          )}
-
-          {orderType === 'delivery' && (
-            <div>
-              <label htmlFor="pos-delivery-address" className="block text-[11px] font-medium text-[var(--tb-mu)] mb-1">
-                {isAr ? 'عنوان التوصيل' : 'Delivery address'}
-              </label>
-              <input
-                id="pos-delivery-address"
-                type="text"
-                value={deliveryAddress}
-                onChange={(e) => setDeliveryAddress(e.target.value)}
-                placeholder={isAr ? 'الشارع، المبنى، الدور...' : 'Street, building, floor...'}
-                className="w-full min-h-[40px] px-3 rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-s1)] text-xs"
-              />
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label htmlFor="pos-customer-name" className="block text-[11px] font-medium text-[var(--tb-mu)] mb-1">
-                {t(locale, 'customerOptional')}
-              </label>
-              <input
-                id="pos-customer-name"
-                type="text"
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                placeholder={isAr ? 'اسم الضيف' : 'Guest / Walk-in'}
-                className="w-full min-h-[40px] px-3 rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-s1)] text-xs"
-              />
-            </div>
-            <div>
-              <label htmlFor="pos-discount-select" className="block text-[11px] font-medium text-[var(--tb-mu)] mb-1">
-                {t(locale, 'discountType')}
-              </label>
-              <select
-                id="pos-discount-select"
-                value={selectedDiscountId}
-                onChange={(e) => handleSelectDiscount(e.target.value)}
-                className="w-full min-h-[40px] px-2.5 rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-s1)] text-xs font-medium"
-              >
-                {discounts.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {isAr ? d.nameAr : d.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Order Lines List */}
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
-        {cartLines.length === 0 ? (
-          <div className="h-full min-h-[160px] flex flex-col items-center justify-center text-center px-4">
-            <Utensils className="h-8 w-8 text-[var(--tb-mu)]/50 mb-2" />
-            <p className="text-xs text-[var(--tb-mu)] max-w-[220px]">
-              {t(locale, 'emptyCartPrompt')}
-            </p>
-          </div>
-        ) : (
-          cartLines.map((line) => {
-            const unitTotal = computeLineUnitTotal(line.unitPrice, line.modifiers);
-            const lineSum = unitTotal * line.quantity;
-            return (
-              <div
-                key={line.id}
-                className="rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-bg)]/60 p-3 space-y-2"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-[var(--tb-tx)] truncate">
-                      {isAr ? line.nameAr : line.name}
-                    </div>
-                    {line.modifiers.length > 0 && (
-                      <div className="text-[11px] text-[var(--tb-mu)] mt-0.5">
-                        {line.modifiers.map((m) => (isAr ? m.nameAr : m.name)).join(' · ')}
-                      </div>
-                    )}
-                    {line.note && (
-                      <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5">
-                        {isAr ? 'ملاحظة:' : 'Note:'} {line.note}
-                      </div>
-                    )}
-                  </div>
-                  <span className="font-mono-num text-sm font-bold shrink-0">
-                    {lineSum.toFixed(2)}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between pt-1">
-                  <div className="inline-flex items-center gap-1 rounded-lg border border-[var(--tb-ln)] bg-[var(--tb-s1)] p-0.5">
+                <div>
+                  <label className="block text-[11px] font-medium text-[var(--tb-mu)] mb-1">
+                    {t(locale, 'guestCount')}
+                  </label>
+                  <div className="flex items-center justify-between min-h-[38px] px-1.5 rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-s1)]">
                     <button
                       type="button"
-                      onClick={() => updateLineQty(line.id, -1)}
-                      aria-label={`Decrease quantity for ${line.name}`}
-                      className="h-8 w-8 flex items-center justify-center rounded-md hover:bg-[var(--tb-s2)]"
+                      aria-label={isAr ? 'تقليل الضيوف' : 'Decrease guests'}
+                      onClick={() => setGuestCount((g) => Math.max(1, g - 1))}
+                      className="h-7 w-7 flex items-center justify-center rounded-lg hover:bg-[var(--tb-s2)]"
                     >
                       <Minus className="h-3.5 w-3.5" />
                     </button>
-                    <span className="font-mono-num text-xs font-bold w-7 text-center">
-                      {line.quantity}
-                    </span>
+                    <span className="font-mono-num text-xs font-bold">{guestCount}</span>
                     <button
                       type="button"
-                      onClick={() => updateLineQty(line.id, 1)}
-                      aria-label={`Increase quantity for ${line.name}`}
-                      className="h-8 w-8 flex items-center justify-center rounded-md hover:bg-[var(--tb-s2)]"
+                      aria-label={isAr ? 'زيادة الضيوف' : 'Increase guests'}
+                      onClick={() => setGuestCount((g) => Math.min(20, g + 1))}
+                      className="h-7 w-7 flex items-center justify-center rounded-lg hover:bg-[var(--tb-s2)]"
                     >
                       <Plus className="h-3.5 w-3.5" />
                     </button>
                   </div>
+                </div>
+              </div>
+            )}
+
+            {orderType === 'delivery' && (
+              <div>
+                <label htmlFor="pos-delivery-address" className="block text-[11px] font-medium text-[var(--tb-mu)] mb-1">
+                  {isAr ? 'عنوان التوصيل' : 'Delivery address'}
+                </label>
+                <input
+                  id="pos-delivery-address"
+                  type="text"
+                  value={deliveryAddress}
+                  onChange={(e) => setDeliveryAddress(e.target.value)}
+                  placeholder={isAr ? 'الشارع، المبنى، الدور...' : 'Street, building, floor...'}
+                  className="w-full min-h-[38px] px-3 rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-s1)] text-xs"
+                />
+              </div>
+            )}
+
+            {/* CRM Customer Lookup & Quick Add */}
+            <div className="relative">
+              <div className="flex items-center justify-between mb-1">
+                <label htmlFor="pos-customer-search" className="block text-[11px] font-medium text-[var(--tb-mu)]">
+                  {t(locale, 'customerOptional')}
+                </label>
+                {!selectedCustomer && (
                   <button
                     type="button"
-                    onClick={() => setCartLines((prev) => prev.filter((l) => l.id !== line.id))}
-                    aria-label={`Remove ${line.name}`}
-                    className="h-8 w-8 flex items-center justify-center rounded-lg text-[var(--tb-mu)] hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
+                    onClick={() => {
+                      setQuickCustError('');
+                      setQuickAddModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline whitespace-nowrap"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <UserPlus className="h-3 w-3" />
+                    <span>{t(locale, 'quickAddCustomer')}</span>
+                  </button>
+                )}
+              </div>
+
+              {selectedCustomer ? (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-emerald-500/40 bg-emerald-500/8">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[var(--tb-tx)] truncate">
+                      {isAr ? selectedCustomer.nameAr || selectedCustomer.name : selectedCustomer.name}
+                    </div>
+                    <div className="text-[11px] text-[var(--tb-mu)] font-mono-num flex items-center gap-1.5">
+                      <span>{selectedCustomer.phone}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="capitalize font-semibold text-emerald-600 dark:text-emerald-400">
+                        {selectedCustomer.tier}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-semibold text-[var(--tb-tx)]">
+                        {selectedCustomer.pointsBalance} {isAr ? 'نقطة' : 'pts'}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDetachCustomer}
+                    aria-label={isAr ? 'إلغاء ربط العميل' : 'Detach customer'}
+                    className="h-7 w-7 flex items-center justify-center rounded-lg text-[var(--tb-mu)] hover:text-rose-500 hover:bg-rose-500/10 shrink-0"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <div>
+                  <input
+                    id="pos-customer-search"
+                    type="text"
+                    value={customerName}
+                    onFocus={() => setCustomerDropdownOpen(true)}
+                    onBlur={() => setTimeout(() => setCustomerDropdownOpen(false), 180)}
+                    onChange={(e) => {
+                      setCustomerName(e.target.value);
+                      setCustomerDropdownOpen(true);
+                    }}
+                    placeholder={t(locale, 'findCustomerPlaceholder')}
+                    className="w-full min-h-[38px] px-3 rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-s1)] text-xs"
+                  />
+                  {customerDropdownOpen && customerSearchMatches.length > 0 && (
+                    <div
+                      role="listbox"
+                      aria-label={isAr ? 'نتائج البحث عن العملاء' : 'Customer matches'}
+                      className="absolute z-20 inset-x-0 mt-1 rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-s1)] shadow-xl divide-y divide-[var(--tb-ln)] max-h-48 overflow-y-auto"
+                    >
+                      {customerSearchMatches.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            handleAttachCustomer(c);
+                          }}
+                          className="w-full px-3 py-2 text-start hover:bg-[var(--tb-s2)] flex items-center justify-between gap-2 transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[var(--tb-tx)] truncate">
+                              {isAr ? c.nameAr || c.name : c.name}
+                            </div>
+                            <div className="text-[11px] font-mono-num text-[var(--tb-mu)]">
+                              {c.phone} · <span className="capitalize">{c.tier}</span>
+                            </div>
+                          </div>
+                          <span className="font-mono-num text-[11px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+                            {c.pointsBalance} {isAr ? 'نقطة' : 'pts'}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Discount Rule & Promo Code */}
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label htmlFor="pos-discount-select" className="block text-[11px] font-medium text-[var(--tb-mu)] mb-1">
+                  {t(locale, 'discountType')}
+                </label>
+                <select
+                  id="pos-discount-select"
+                  value={selectedDiscountId}
+                  onChange={(e) => handleSelectDiscount(e.target.value)}
+                  className="w-full min-h-[38px] px-2.5 rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-s1)] text-xs font-medium"
+                >
+                  {discounts.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {isAr ? d.nameAr : d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="pos-promo-input" className="block text-[11px] font-medium text-[var(--tb-mu)] mb-1">
+                  {t(locale, 'promoCodeLabel')}
+                </label>
+                {appliedPromoCode ? (
+                  <div className="min-h-[38px] px-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 flex items-center justify-between gap-1.5">
+                    <span className="font-mono-num text-xs font-bold text-emerald-700 dark:text-emerald-300 truncate">
+                      {appliedPromoCode}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleClearPromo}
+                      aria-label={t(locale, 'removePromo')}
+                      className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline shrink-0"
+                    >
+                      {t(locale, 'removePromo')}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1">
+                    <input
+                      id="pos-promo-input"
+                      type="text"
+                      value={promoInput}
+                      onChange={(e) => {
+                        setPromoInput(e.target.value.toUpperCase());
+                        if (promoFeedback) setPromoFeedback(null);
+                      }}
+                      placeholder="WELCOME10"
+                      className="w-full min-w-0 min-h-[38px] px-2.5 rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-s1)] font-mono-num text-xs uppercase"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleApplyPromo}
+                      className="min-h-[38px] px-2.5 rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-s1)] hover:bg-[var(--tb-s2)] text-xs font-semibold shrink-0"
+                    >
+                      {t(locale, 'applyPromo')}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {promoFeedback && (
+              <div
+                className={`text-[11px] font-medium flex items-center gap-1.5 ${
+                  promoFeedback.ok && (!promoEvaluation || promoEvaluation.isValid)
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-500'
+                }`}
+              >
+                <Tag className="h-3 w-3 shrink-0" />
+                <span>
+                  {appliedPromoCode && promoEvaluation && !promoEvaluation.isValid
+                    ? promoEvaluation.message
+                    : appliedPromoCode && promoEvaluation && promoEvaluation.isValid
+                    ? isAr
+                      ? `تم تطبيق ${appliedPromoCode} (-${formatMoney(appliedPromoDiscount)})`
+                      : `${appliedPromoCode} applied (-${formatMoney(appliedPromoDiscount)})`
+                    : promoFeedback.text}
+                </span>
+              </div>
+            )}
+
+            {/* Loyalty Points Redemption (when CRM customer has points & cart has items) */}
+            {selectedCustomer && selectedCustomer.pointsBalance > 0 && cartLines.length > 0 && (
+              <div className="rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-s1)] px-3 py-2 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold text-[var(--tb-tx)] flex items-center gap-1.5">
+                    <Award className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                    <span className="truncate">{t(locale, 'redeemPointsLabel')}</span>
+                  </div>
+                  <div className="text-[11px] text-[var(--tb-mu)] font-mono-num">
+                    {isAr
+                      ? `متاح: ${maxRedeemablePoints} نقطة · 1 نقطة = 1 EGP`
+                      : `Max: ${maxRedeemablePoints} pts (1 pt = 1 EGP)`}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <input
+                    id="pos-redeem-points"
+                    type="number"
+                    min={0}
+                    max={maxRedeemablePoints}
+                    value={effectivePointsRedeemed}
+                    onChange={(e) => setPointsToRedeemInput(e.target.value)}
+                    aria-label={t(locale, 'redeemPointsLabel')}
+                    className="w-16 min-h-[34px] px-2 rounded-lg border border-[var(--tb-ln)] bg-[var(--tb-bg)] font-mono-num text-xs font-bold text-center"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setPointsToRedeemInput(String(maxRedeemablePoints))}
+                    className="min-h-[34px] px-2 rounded-lg border border-[var(--tb-ln)] hover:bg-[var(--tb-s2)] text-[11px] font-semibold"
+                  >
+                    {isAr ? 'أقصى' : 'Max'}
                   </button>
                 </div>
               </div>
-            );
-          })
+            )}
+          </div>
         )}
+
+        {/* Order Lines List */}
+        <div className="flex-1 p-3.5 space-y-2.5">
+          {cartLines.length === 0 ? (
+            <div className="h-full min-h-[140px] flex flex-col items-center justify-center text-center px-4">
+              <Utensils className="h-8 w-8 text-[var(--tb-mu)]/50 mb-2" />
+              <p className="text-xs text-[var(--tb-mu)] max-w-[220px]">
+                {t(locale, 'emptyCartPrompt')}
+              </p>
+            </div>
+          ) : (
+            cartLines.map((line) => {
+              const unitTotal = computeLineUnitTotal(line.unitPrice, line.modifiers);
+              const lineSum = unitTotal * line.quantity;
+              return (
+                <div
+                  key={line.id}
+                  className="rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-bg)]/60 p-3 space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-[var(--tb-tx)] truncate">
+                        {isAr ? line.nameAr : line.name}
+                      </div>
+                      {line.modifiers.length > 0 && (
+                        <div className="text-[11px] text-[var(--tb-mu)] mt-0.5">
+                          {line.modifiers.map((m) => (isAr ? m.nameAr : m.name)).join(' · ')}
+                        </div>
+                      )}
+                      {line.note && (
+                        <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5">
+                          {isAr ? 'ملاحظة:' : 'Note:'} {line.note}
+                        </div>
+                      )}
+                    </div>
+                    <span className="font-mono-num text-sm font-bold shrink-0">
+                      {lineSum.toFixed(2)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1">
+                    <div className="inline-flex items-center gap-1 rounded-lg border border-[var(--tb-ln)] bg-[var(--tb-s1)] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => updateLineQty(line.id, -1)}
+                        aria-label={`Decrease quantity for ${line.name}`}
+                        className="h-8 w-8 flex items-center justify-center rounded-md hover:bg-[var(--tb-s2)]"
+                      >
+                        <Minus className="h-3.5 w-3.5" />
+                      </button>
+                      <span className="font-mono-num text-xs font-bold w-7 text-center">
+                        {line.quantity}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateLineQty(line.id, 1)}
+                        aria-label={`Increase quantity for ${line.name}`}
+                        className="h-8 w-8 flex items-center justify-center rounded-md hover:bg-[var(--tb-s2)]"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setCartLines((prev) => prev.filter((l) => l.id !== line.id))}
+                      aria-label={`Remove ${line.name}`}
+                      className="h-8 w-8 flex items-center justify-center rounded-lg text-[var(--tb-mu)] hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
       </div>
 
       {/* Ticket Summary & Fire/Pay Actions */}
-      <div className="p-4 border-t border-[var(--tb-ln)] bg-[var(--tb-s1)] space-y-3">
+      <div className="p-4 border-t border-[var(--tb-ln)] bg-[var(--tb-s1)] space-y-3 shrink-0">
         {!addingToOrder && (
           <div className="space-y-1.5 text-xs">
             <div className="flex justify-between text-[var(--tb-mu)]">
@@ -586,6 +959,22 @@ export const PosView: React.FC<PosViewProps> = ({
                 <span className="font-mono-num">-{formatMoney(totals.discountAmount)}</span>
               </div>
             )}
+            {appliedPromoDiscount > 0 && (
+              <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                <span>
+                  {t(locale, 'promoCodeLabel')} ({appliedPromoCode})
+                </span>
+                <span className="font-mono-num">-{formatMoney(appliedPromoDiscount)}</span>
+              </div>
+            )}
+            {pointsDiscountAmount > 0 && (
+              <div className="flex justify-between text-amber-600 dark:text-amber-400">
+                <span>
+                  {isAr ? `استبدال (${effectivePointsRedeemed} نقطة)` : `Points (${effectivePointsRedeemed} pts)`}
+                </span>
+                <span className="font-mono-num">-{formatMoney(pointsDiscountAmount)}</span>
+              </div>
+            )}
             <div className="flex justify-between text-[var(--tb-mu)]">
               <span>{t(locale, 'vat')}</span>
               <span className="font-mono-num">{formatMoney(totals.vatAmount)}</span>
@@ -594,6 +983,14 @@ export const PosView: React.FC<PosViewProps> = ({
               <span>{t(locale, 'total')}</span>
               <span className="font-mono-num">{formatMoney(totals.total)}</span>
             </div>
+            {selectedCustomer && estimatedEarnedPoints > 0 && (
+              <div className="flex justify-between text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                <span>{t(locale, 'estimatedPointsEarned')}</span>
+                <span className="font-mono-num font-bold">
+                  +{estimatedEarnedPoints} {isAr ? 'نقطة' : 'pts'}
+                </span>
+              </div>
+            )}
           </div>
         )}
 
@@ -1021,6 +1418,123 @@ export const PosView: React.FC<PosViewProps> = ({
                   className="px-4 min-h-[40px] rounded-xl bg-emerald-600 text-white text-xs font-semibold"
                 >
                   {isAr ? 'اعتماد' : 'Approve'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* Quick-Add Customer Modal */}
+      {quickAddModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="quick-add-customer-title"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[var(--tb-ln)] bg-[var(--tb-s1)] p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <UserPlus className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                <h2 id="quick-add-customer-title" className="text-base font-bold">
+                  {t(locale, 'quickAddCustomer')}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuickAddModalOpen(false)}
+                aria-label={isAr ? 'إغلاق' : 'Close'}
+                className="h-8 w-8 flex items-center justify-center rounded-lg text-[var(--tb-mu)] hover:bg-[var(--tb-s2)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveQuickCustomer} className="space-y-3.5">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="quick-cust-name" className="block text-xs font-medium text-[var(--tb-mu)] mb-1">
+                    {isAr ? 'الاسم (إنجليزي)' : 'Full name (EN)'}
+                  </label>
+                  <input
+                    id="quick-cust-name"
+                    type="text"
+                    required
+                    value={quickCustName}
+                    onChange={(e) => {
+                      setQuickCustName(e.target.value);
+                      setQuickCustError('');
+                    }}
+                    placeholder="Hany Adel"
+                    className="w-full min-h-[40px] px-3 rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-bg)] text-xs"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="quick-cust-name-ar" className="block text-xs font-medium text-[var(--tb-mu)] mb-1">
+                    {isAr ? 'الاسم (عربي)' : 'Name (AR)'}
+                  </label>
+                  <input
+                    id="quick-cust-name-ar"
+                    type="text"
+                    value={quickCustNameAr}
+                    onChange={(e) => setQuickCustNameAr(e.target.value)}
+                    placeholder="هاني عادل"
+                    className="w-full min-h-[40px] px-3 rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-bg)] text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="quick-cust-phone" className="block text-xs font-medium text-[var(--tb-mu)] mb-1">
+                    {isAr ? 'رقم الهاتف' : 'Phone number'}
+                  </label>
+                  <input
+                    id="quick-cust-phone"
+                    type="tel"
+                    required
+                    value={quickCustPhone}
+                    onChange={(e) => {
+                      setQuickCustPhone(e.target.value);
+                      setQuickCustError('');
+                    }}
+                    placeholder="01009876543"
+                    className="w-full min-h-[40px] px-3 rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-bg)] font-mono-num text-xs"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="quick-cust-tier" className="block text-xs font-medium text-[var(--tb-mu)] mb-1">
+                    {isAr ? 'فئة العضوية' : 'Loyalty tier'}
+                  </label>
+                  <select
+                    id="quick-cust-tier"
+                    value={quickCustTier}
+                    onChange={(e) => setQuickCustTier(e.target.value as CustomerTier)}
+                    className="w-full min-h-[40px] px-2.5 rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-bg)] text-xs font-semibold"
+                  >
+                    <option value="bronze">{isAr ? 'برونزي (1.0x)' : 'Bronze (1.0x)'}</option>
+                    <option value="silver">{isAr ? 'فضي (1.25x)' : 'Silver (1.25x)'}</option>
+                    <option value="gold">{isAr ? 'ذهبي (1.5x)' : 'Gold (1.5x)'}</option>
+                    <option value="platinum">{isAr ? 'بلاتيني (2.0x)' : 'Platinum (2.0x)'}</option>
+                  </select>
+                </div>
+              </div>
+
+              {quickCustError && <p className="text-xs text-rose-500">{quickCustError}</p>}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setQuickAddModalOpen(false)}
+                  className="px-4 min-h-[40px] rounded-xl border border-[var(--tb-ln)] text-xs font-semibold"
+                >
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                >
+                  {isAr ? 'حفظ وربط بالطلب' : 'Save & attach'}
                 </button>
               </div>
             </form>

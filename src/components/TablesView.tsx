@@ -21,6 +21,7 @@ import {
   computeOrderTotals,
   computeTableDwell,
   formatMoney,
+  getOrderFlatDiscount,
   type TableDwellInfo,
 } from '../lib/tallyboxEngine';
 
@@ -330,7 +331,11 @@ export const TablesView: React.FC<TablesViewProps> = ({
         {visibleTables.map((table) => {
           const activeOrder = activeOrderByTable.get(table.id);
           const totals = activeOrder
-            ? computeOrderTotals(activeOrder.items, activeOrder.discountPercentage)
+            ? computeOrderTotals(
+                activeOrder.items,
+                activeOrder.discountPercentage,
+                getOrderFlatDiscount(activeOrder)
+              )
             : null;
           const isQrPending = activeOrder?.source === 'qr' && activeOrder.status === 'draft';
           const dwellInfo: TableDwellInfo | null = activeOrder
@@ -621,7 +626,8 @@ export const TablesView: React.FC<TablesViewProps> = ({
                       {formatMoney(
                         computeOrderTotals(
                           activeOpsTable.order.items,
-                          activeOpsTable.order.discountPercentage
+                          activeOpsTable.order.discountPercentage,
+                          getOrderFlatDiscount(activeOpsTable.order)
                         ).total
                       )}
                     </span>
@@ -701,7 +707,8 @@ export const TablesView: React.FC<TablesViewProps> = ({
                             {formatMoney(
                               computeOrderTotals(
                                 activeOpsTable.order.items,
-                                activeOpsTable.order.discountPercentage
+                                activeOpsTable.order.discountPercentage,
+                                getOrderFlatDiscount(activeOpsTable.order)
                               ).total
                             )}
                           </span>
@@ -716,7 +723,10 @@ export const TablesView: React.FC<TablesViewProps> = ({
                                 computeOrderTotals(
                                   activeOrderByTable.get(selectedTargetTableId)!.items,
                                   activeOrderByTable.get(selectedTargetTableId)!
-                                    .discountPercentage
+                                    .discountPercentage,
+                                  getOrderFlatDiscount(
+                                    activeOrderByTable.get(selectedTargetTableId)!
+                                  )
                                 ).total
                               )}
                             </span>
@@ -728,13 +738,17 @@ export const TablesView: React.FC<TablesViewProps> = ({
                             {formatMoney(
                               computeOrderTotals(
                                 activeOpsTable.order.items,
-                                activeOpsTable.order.discountPercentage
+                                activeOpsTable.order.discountPercentage,
+                                getOrderFlatDiscount(activeOpsTable.order)
                               ).total +
                                 (activeOrderByTable.get(selectedTargetTableId)
                                   ? computeOrderTotals(
                                       activeOrderByTable.get(selectedTargetTableId)!.items,
                                       activeOrderByTable.get(selectedTargetTableId)!
-                                        .discountPercentage
+                                        .discountPercentage,
+                                      getOrderFlatDiscount(
+                                        activeOrderByTable.get(selectedTargetTableId)!
+                                      )
                                     ).total
                                   : 0)
                             )}

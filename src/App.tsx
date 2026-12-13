@@ -24,6 +24,7 @@ import {
 } from './data/seedData';
 import type {
   Customer,
+  CustomerTier,
   FamilyCategory,
   KitchenItemStatus,
   Locale,
@@ -52,10 +53,12 @@ import type {
 } from './types/tallybox';
 import {
   applyRecipeDeductions,
+  computeLoyaltyPointsEarned,
   computeOrderPaymentBalances,
   computeOrderTotals,
   computeSplitChecks,
   computeStocktakeVariances,
+  getOrderFlatDiscount,
   mergeTableOrders,
   receivePurchaseOrderEngine,
   reconcileStocktake,
@@ -64,6 +67,28 @@ import {
   transferOrderItems,
   transferTableOrder,
 } from './lib/tallyboxEngine';
+
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { auth, signInWithGoogle, signOutFirebase } from './lib/firebase';
+import {
+  createWorkspaceDoc,
+  getWorkspaceMetadata,
+  seedWorkspaceToCloud,
+  subscribeWorkspaceCollections,
+  updateWorkspaceDoc,
+} from './lib/firestoreSync';
+import {
+  toFirestoreAttendanceRecord,
+  toFirestoreCustomer,
+  toFirestoreLoyaltyTransaction,
+  toFirestoreOrder,
+  toFirestorePromoCode,
+  toFirestorePurchaseOrder,
+  toFirestoreStaffMember,
+  toFirestoreStocktakeSession,
+  toFirestoreTillSession,
+  toFirestoreWasteRecord,
+} from './lib/firestorePayload';
 
 import { AppShell } from './components/AppShell';
 import { DashboardView } from './components/DashboardView';
@@ -134,6 +159,18 @@ export default function App() {
   const [paymentOrderId, setPaymentOrderId] = useState<string | null>(null);
   const [studioPreviewTableId, setStudioPreviewTableId] = useState<string | null>(null);
 
+  // Cloud Sync & Auth state
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [cloudWorkspaceSeeded, setCloudWorkspaceSeeded] = useState(false);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [cloudAuthError, setCloudAuthError] = useState<string | null>(null);
+  const [cloudFatalError, setCloudFatalError] = useState<Error | null>(null);
+
+  if (cloudFatalError) {
+    throw cloudFatalError;
+  }
+
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('dark', theme === 'dark');
@@ -155,6 +192,113 @@ export default function App() {
       // ignore
     }
   }, [locale]);
+
+  // Auth state observer & workspace existence check
+  useEffect(() => {
+    const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+      setAuthReady(true);
+      setCloudAuthError(null);
+      if (!user) {
+        setCloudWorkspaceSeeded(false);
+        return;
+      }
+      void getWorkspaceMetadata(user.uid)
+        .then((meta) => {
+          setCloudWorkspaceSeeded(Boolean(meta?.seeded));
+        })
+        .catch((err) => {
+          setCloudFatalError(err instanceof Error ? err : new Error(String(err)));
+        });
+    });
+    return unsubscribeAuth;
+  }, []);
+
+  // Real-time bounded collection sync once authenticated & workspace initialized
+  const cloudUid = firebaseUser?.uid ?? null;
+  useEffect(() => {
+    if (!authReady || !cloudUid || !cloudWorkspaceSeeded) return;
+    const unsubscribeCollections = subscribeWorkspaceCollections(cloudUid, {
+      onOrders: setOrders,
+      onTillSessions: setTillSessions,
+      onCustomers: setCustomers,
+      onPromoCodes: setPromoCodes,
+      onLoyaltyTransactions: setLoyaltyTransactions,
+      onMenuItems: setMenuItems,
+      onFamilyCategories: setFamilyCategories,
+      onSkus: setSkus,
+      onPurchaseOrders: setPurchaseOrders,
+      onStocktakeSessions: setStocktakeSessions,
+      onWasteRecords: setWasteRecords,
+      onStaffMembers: setStaffMembers,
+      onAttendanceRecords: setAttendanceRecords,
+    });
+    return unsubscribeCollections;
+  }, [authReady, cloudUid, cloudWorkspaceSeeded]);
+
+  const cloudActive = Boolean(authReady && cloudUid && cloudWorkspaceSeeded);
+
+  const runCloudWrite = (task: (uid: string) => Promise<void>) => {
+    if (!cloudActive || !cloudUid) return;
+    void task(cloudUid).catch((err) => {
+      setCloudFatalError(err instanceof Error ? err : new Error(String(err)));
+    });
+  };
+
+  const handleSignInGoogle = async () => {
+    setCloudAuthError(null);
+    setCloudSyncing(true);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setCloudAuthError(msg);
+    } finally {
+      setCloudSyncing(false);
+    }
+  };
+
+  const handleSignOutCloud = async () => {
+    setCloudAuthError(null);
+    setCloudSyncing(true);
+    try {
+      await signOutFirebase();
+      setCloudWorkspaceSeeded(false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setCloudAuthError(msg);
+    } finally {
+      setCloudSyncing(false);
+    }
+  };
+
+  const handleSeedWorkspaceToCloud = async () => {
+    if (!firebaseUser) return;
+    setCloudAuthError(null);
+    setCloudSyncing(true);
+    try {
+      await seedWorkspaceToCloud(firebaseUser.uid, firebaseUser.email, {
+        orders,
+        tillSessions,
+        customers,
+        promoCodes,
+        loyaltyTransactions,
+        menuItems,
+        familyCategories,
+        skus,
+        purchaseOrders,
+        stocktakeSessions,
+        wasteRecords,
+        staffMembers,
+        attendanceRecords,
+      });
+      setCloudWorkspaceSeeded(true);
+    } catch (err) {
+      setCloudFatalError(err instanceof Error ? err : new Error(String(err)));
+    } finally {
+      setCloudSyncing(false);
+    }
+  };
 
   const activeCashier = CASHIERS.find((c) => c.id === activeCashierId) ?? CASHIERS[0];
 
@@ -189,25 +333,35 @@ export default function App() {
     orderType: OrderType;
     tableId?: string;
     guestCount?: number;
+    customerId?: string;
     customerName?: string;
+    customerPhone?: string;
+    customerTier?: CustomerTier;
     deliveryAddress?: string;
     notes?: string;
     discountId: string;
     discountName?: string;
     discountPercentage: number;
+    promoCodeId?: string;
+    promoCodeText?: string;
+    promoDiscountAmount?: number;
+    pointsRedeemed?: number;
+    pointsDiscountAmount?: number;
     items: OrderLineItem[];
   }): string => {
     const table = payload.tableId
       ? DINING_TABLES.find((tb) => tb.id === payload.tableId)
       : undefined;
     const nowTime = new Date().toTimeString().slice(0, 5);
+    const nowIso = `${BUSINESS_DATE}T${nowTime}:00`;
     const stations = Array.from(new Set(payload.items.map((i) => i.printerStation)));
     const newId = `ord-${Date.now()}`;
     const nextNum = 1044 + orders.length;
+    const orderNumber = `TB-${nextNum}`;
 
     const newOrder: RestaurantOrder = {
       id: newId,
-      orderNumber: `TB-${nextNum}`,
+      orderNumber,
       branchId: activeBranchId,
       source: 'pos',
       orderType: payload.orderType,
@@ -215,14 +369,22 @@ export default function App() {
       tableId: table?.id,
       tableName: table?.name,
       guestCount: payload.guestCount,
+      customerId: payload.customerId,
       customerName: payload.customerName,
+      customerPhone: payload.customerPhone,
+      customerTier: payload.customerTier,
       deliveryAddress: payload.deliveryAddress,
       notes: payload.notes,
       discountId: payload.discountId,
       discountName: payload.discountName,
       discountPercentage: payload.discountPercentage,
+      promoCodeId: payload.promoCodeId,
+      promoCodeText: payload.promoCodeText,
+      promoDiscountAmount: payload.promoDiscountAmount,
+      pointsRedeemed: payload.pointsRedeemed,
+      pointsDiscountAmount: payload.pointsDiscountAmount,
       waiterName: activeCashier.name,
-      createdAt: `${BUSINESS_DATE}T${nowTime}:00`,
+      createdAt: nowIso,
       items: payload.items,
       payments: [],
       printerJobs: stations.map((station, idx) => ({
@@ -237,31 +399,102 @@ export default function App() {
 
     setOrders((prev) => [newOrder, ...prev]);
     setPreselectedTableId(null);
+
+    const promoToUpdate = payload.promoCodeId
+      ? promoCodes.find((p) => p.id === payload.promoCodeId)
+      : undefined;
+    if (promoToUpdate) {
+      setPromoCodes((prev) =>
+        prev.map((p) =>
+          p.id === promoToUpdate.id ? { ...p, usageCount: p.usageCount + 1 } : p
+        )
+      );
+    }
+
+    let redeemedCust: Customer | undefined;
+    let redeemTx: LoyaltyPointsTransaction | undefined;
+    if (payload.customerId && payload.pointsRedeemed && payload.pointsRedeemed > 0) {
+      const redeemed = payload.pointsRedeemed;
+      redeemedCust = customers.find((c) => c.id === payload.customerId);
+      setCustomers((prev) =>
+        prev.map((c) =>
+          c.id === payload.customerId
+            ? { ...c, pointsBalance: Math.max(0, c.pointsBalance - redeemed) }
+            : c
+        )
+      );
+      redeemTx = {
+        id: `tx-red-${Date.now()}`,
+        customerId: payload.customerId!,
+        customerName: payload.customerName ?? 'Guest',
+        orderId: newId,
+        type: 'redeemed',
+        points: -redeemed,
+        amountEGP: payload.pointsDiscountAmount ?? redeemed,
+        createdAt: nowIso,
+        notes: `Redeemed ${redeemed} pts on ${orderNumber}`,
+      };
+      setLoyaltyTransactions((prev) => [redeemTx!, ...prev]);
+    }
+
+    runCloudWrite(async (uid) => {
+      await createWorkspaceDoc(uid, 'orders', newOrder.id, toFirestoreOrder(newOrder, uid, uid));
+      if (promoToUpdate) {
+        await updateWorkspaceDoc(uid, 'promoCodes', promoToUpdate.id, {
+          usageCount: promoToUpdate.usageCount + 1,
+        });
+      }
+      if (redeemedCust && payload.pointsRedeemed && redeemTx) {
+        await updateWorkspaceDoc(uid, 'customers', redeemedCust.id, {
+          pointsBalance: Math.max(0, redeemedCust.pointsBalance - payload.pointsRedeemed),
+        });
+        await createWorkspaceDoc(
+          uid,
+          'loyaltyTransactions',
+          redeemTx.id,
+          toFirestoreLoyaltyTransaction(redeemTx, uid, uid)
+        );
+      }
+    });
+
     return newId;
   };
 
   const handleAddItemsToExistingOrder = (orderId: string, newItems: OrderLineItem[]) => {
     const nowTime = new Date().toTimeString().slice(0, 5);
-    setOrders((prev) =>
-      prev.map((order) => {
-        if (order.id !== orderId) return order;
-        const mergedItems = [...order.items, ...newItems];
-        return {
-          ...order,
+    const target = orders.find((o) => o.id === orderId);
+    if (target) {
+      const mergedItems = [...target.items, ...newItems];
+      const nextStatus = deriveOrderStatus(mergedItems, target.status);
+      const nextPrinterJobs = [
+        ...target.printerJobs,
+        ...Array.from(new Set(newItems.map((i) => i.printerStation))).map((station, idx) => ({
+          id: `pj-add-${Date.now()}-${idx}`,
+          station,
+          status: 'printed' as const,
+          printedAt: nowTime,
+        })),
+      ];
+      setOrders((prev) =>
+        prev.map((order) =>
+          order.id === orderId
+            ? {
+                ...order,
+                items: mergedItems,
+                status: nextStatus,
+                printerJobs: nextPrinterJobs,
+              }
+            : order
+        )
+      );
+      runCloudWrite((uid) =>
+        updateWorkspaceDoc(uid, 'orders', orderId, {
           items: mergedItems,
-          status: deriveOrderStatus(mergedItems, order.status),
-          printerJobs: [
-            ...order.printerJobs,
-            ...Array.from(new Set(newItems.map((i) => i.printerStation))).map((station, idx) => ({
-              id: `pj-add-${Date.now()}-${idx}`,
-              station,
-              status: 'printed' as const,
-              printedAt: nowTime,
-            })),
-          ],
-        };
-      })
-    );
+          status: nextStatus,
+          printerJobs: nextPrinterJobs,
+        })
+      );
+    }
     setAddingToOrderId(null);
     setActiveNav('orders');
     setSelectedOrderId(orderId);
@@ -269,25 +502,36 @@ export default function App() {
 
   const handleApproveQrOrder = (orderId: string) => {
     const nowTime = new Date().toTimeString().slice(0, 5);
+    const target = orders.find((o) => o.id === orderId);
+    if (!target) return;
+    const updatedItems: OrderLineItem[] = target.items.map((item) => ({
+      ...item,
+      status: 'queued',
+    }));
+    const stations = Array.from(new Set(updatedItems.map((i) => i.printerStation)));
+    const nextPrinterJobs = stations.map((station, idx) => ({
+      id: `pj-qr-${Date.now()}-${idx}`,
+      station,
+      status: 'printed' as const,
+      printedAt: nowTime,
+    }));
     setOrders((prev) =>
-      prev.map((order) => {
-        if (order.id !== orderId) return order;
-        const updatedItems: OrderLineItem[] = order.items.map((item) => ({
-          ...item,
-          status: 'queued',
-        }));
-        const stations = Array.from(new Set(updatedItems.map((i) => i.printerStation)));
-        return {
-          ...order,
-          status: 'queued',
-          items: updatedItems,
-          printerJobs: stations.map((station, idx) => ({
-            id: `pj-qr-${Date.now()}-${idx}`,
-            station,
-            status: 'printed',
-            printedAt: nowTime,
-          })),
-        };
+      prev.map((order) =>
+        order.id === orderId
+          ? {
+              ...order,
+              status: 'queued',
+              items: updatedItems,
+              printerJobs: nextPrinterJobs,
+            }
+          : order
+      )
+    );
+    runCloudWrite((uid) =>
+      updateWorkspaceDoc(uid, 'orders', orderId, {
+        status: 'queued',
+        items: updatedItems,
+        printerJobs: nextPrinterJobs,
       })
     );
   };
@@ -297,70 +541,128 @@ export default function App() {
     itemId: string,
     newStatus: KitchenItemStatus
   ) => {
+    const target = orders.find((o) => o.id === orderId);
+    if (!target) return;
+    const updatedItems = target.items.map((item) =>
+      item.id === itemId ? { ...item, status: newStatus } : item
+    );
+    const nextStatus = deriveOrderStatus(updatedItems, target.status);
     setOrders((prev) =>
-      prev.map((order) => {
-        if (order.id !== orderId) return order;
-        const updatedItems = order.items.map((item) =>
-          item.id === itemId ? { ...item, status: newStatus } : item
-        );
-        return {
-          ...order,
-          items: updatedItems,
-          status: deriveOrderStatus(updatedItems, order.status),
-        };
+      prev.map((order) =>
+        order.id === orderId ? { ...order, items: updatedItems, status: nextStatus } : order
+      )
+    );
+    runCloudWrite((uid) =>
+      updateWorkspaceDoc(uid, 'orders', orderId, {
+        items: updatedItems,
+        status: nextStatus,
       })
     );
   };
 
   const handleVoidItem = (orderId: string, itemId: string) => {
+    const target = orders.find((o) => o.id === orderId);
+    if (!target) return;
+    const updatedItems = target.items.map((item) =>
+      item.id === itemId ? { ...item, status: 'voided' as const } : item
+    );
+    const nextStatus = deriveOrderStatus(updatedItems, target.status);
     setOrders((prev) =>
-      prev.map((order) => {
-        if (order.id !== orderId) return order;
-        const updatedItems = order.items.map((item) =>
-          item.id === itemId ? { ...item, status: 'voided' as const } : item
-        );
-        return {
-          ...order,
-          items: updatedItems,
-          status: deriveOrderStatus(updatedItems, order.status),
-        };
+      prev.map((order) =>
+        order.id === orderId ? { ...order, items: updatedItems, status: nextStatus } : order
+      )
+    );
+    runCloudWrite((uid) =>
+      updateWorkspaceDoc(uid, 'orders', orderId, {
+        items: updatedItems,
+        status: nextStatus,
       })
     );
   };
 
   const handleVoidOrder = (orderId: string) => {
+    const target = orders.find((o) => o.id === orderId);
+    if (!target) return;
+    const voidedItems = target.items.map((i) => ({ ...i, status: 'voided' as const }));
     setOrders((prev) =>
       prev.map((order) =>
         order.id === orderId
           ? {
               ...order,
               status: 'voided',
-              items: order.items.map((i) => ({ ...i, status: 'voided' })),
+              items: voidedItems,
             }
           : order
       )
     );
+
+    let refundCust: Customer | undefined;
+    let refundTx: LoyaltyPointsTransaction | undefined;
+    if (target.customerId && target.pointsRedeemed && target.pointsRedeemed > 0) {
+      const refundedPts = target.pointsRedeemed;
+      refundCust = customers.find((c) => c.id === target.customerId);
+      setCustomers((prev) =>
+        prev.map((c) =>
+          c.id === target.customerId
+            ? { ...c, pointsBalance: c.pointsBalance + refundedPts }
+            : c
+        )
+      );
+      refundTx = {
+        id: `tx-void-${Date.now()}`,
+        customerId: target.customerId,
+        customerName: target.customerName ?? 'Guest',
+        orderId: target.id,
+        type: 'adjusted',
+        points: refundedPts,
+        createdAt: new Date().toISOString(),
+        notes: `Refunded ${refundedPts} redeemed pts after voiding ${target.orderNumber}`,
+      };
+      setLoyaltyTransactions((prev) => [refundTx!, ...prev]);
+    }
+
+    runCloudWrite(async (uid) => {
+      await updateWorkspaceDoc(uid, 'orders', orderId, {
+        status: 'voided',
+        items: voidedItems,
+      });
+      if (refundCust && target.pointsRedeemed && refundTx) {
+        await updateWorkspaceDoc(uid, 'customers', refundCust.id, {
+          pointsBalance: refundCust.pointsBalance + target.pointsRedeemed,
+        });
+        await createWorkspaceDoc(
+          uid,
+          'loyaltyTransactions',
+          refundTx.id,
+          toFirestoreLoyaltyTransaction(refundTx, uid, uid)
+        );
+      }
+    });
   };
 
   const handleRetryPrinterJob = (orderId: string, jobId: string) => {
     const nowTime = new Date().toTimeString().slice(0, 5);
+    const target = orders.find((o) => o.id === orderId);
+    if (!target) return;
+    const nextJobs = target.printerJobs.map((j) =>
+      j.id === jobId ? { ...j, status: 'printed' as const, printedAt: nowTime } : j
+    );
     setOrders((prev) =>
       prev.map((order) =>
-        order.id === orderId
-          ? {
-              ...order,
-              printerJobs: order.printerJobs.map((j) =>
-                j.id === jobId ? { ...j, status: 'printed', printedAt: nowTime } : j
-              ),
-            }
-          : order
+        order.id === orderId ? { ...order, printerJobs: nextJobs } : order
       )
+    );
+    runCloudWrite((uid) =>
+      updateWorkspaceDoc(uid, 'orders', orderId, { printerJobs: nextJobs })
     );
   };
 
   const handlePrintGuestCheck = (orderId: string) => {
     setOrders((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, guestCheckPrinted: true } : o))
+    );
+    runCloudWrite((uid) =>
+      updateWorkspaceDoc(uid, 'orders', orderId, { guestCheckPrinted: true })
     );
   };
 
@@ -371,26 +673,32 @@ export default function App() {
     percentages?: number[],
     itemAssignments?: Record<string, number>
   ) => {
+    const target = orders.find((o) => o.id === orderId);
+    if (!target || target.payments.length > 0) return;
+    const checks = computeSplitChecks(
+      target.items,
+      target.discountPercentage,
+      splitMethod,
+      checkCount,
+      percentages,
+      itemAssignments,
+      getOrderFlatDiscount(target)
+    );
     setOrders((prev) =>
-      prev.map((order) => {
-        if (order.id !== orderId || order.payments.length > 0) return order;
-        const checks = computeSplitChecks(
-          order.items,
-          order.discountPercentage,
-          splitMethod,
-          checkCount,
-          percentages,
-          itemAssignments
-        );
-        return {
-          ...order,
-          splitChecks: checks,
-        };
-      })
+      prev.map((order) =>
+        order.id === orderId && order.payments.length === 0
+          ? { ...order, splitChecks: checks }
+          : order
+      )
+    );
+    runCloudWrite((uid) =>
+      updateWorkspaceDoc(uid, 'orders', orderId, { splitChecks: checks })
     );
   };
 
   const handleResetSplit = (orderId: string) => {
+    const target = orders.find((o) => o.id === orderId);
+    if (!target || target.payments.length > 0) return;
     setOrders((prev) =>
       prev.map((order) => {
         if (order.id !== orderId || order.payments.length > 0) return order;
@@ -398,40 +706,47 @@ export default function App() {
         return rest;
       })
     );
+    runCloudWrite((uid) =>
+      updateWorkspaceDoc(uid, 'orders', orderId, {}, ['splitChecks'])
+    );
   };
 
   const handleBumpKdsOrder = (orderId: string, stationFilter: PrinterStation | 'all') => {
+    const target = orders.find((o) => o.id === orderId);
+    if (!target) return;
+    const activeStationItems = target.items.filter(
+      (i) =>
+        i.status !== 'voided' &&
+        i.status !== 'served' &&
+        (stationFilter === 'all' || i.printerStation === stationFilter)
+    );
+    const hasPendingOrPrep = activeStationItems.some(
+      (i) => i.status === 'pending' || i.status === 'queued' || i.status === 'preparing'
+    );
+    const updatedItems = target.items.map((item) => {
+      if (item.status === 'voided' || item.status === 'served') return item;
+      if (stationFilter !== 'all' && item.printerStation !== stationFilter) return item;
+      if (hasPendingOrPrep) {
+        if (item.status === 'pending' || item.status === 'queued' || item.status === 'preparing') {
+          return { ...item, status: 'ready' as const };
+        }
+        return item;
+      }
+      if (item.status === 'ready') {
+        return { ...item, status: 'served' as const };
+      }
+      return item;
+    });
+    const nextStatus = deriveOrderStatus(updatedItems, target.status);
     setOrders((prev) =>
-      prev.map((order) => {
-        if (order.id !== orderId) return order;
-        const activeStationItems = order.items.filter(
-          (i) =>
-            i.status !== 'voided' &&
-            i.status !== 'served' &&
-            (stationFilter === 'all' || i.printerStation === stationFilter)
-        );
-        const hasPendingOrPrep = activeStationItems.some(
-          (i) => i.status === 'pending' || i.status === 'queued' || i.status === 'preparing'
-        );
-        const updatedItems = order.items.map((item) => {
-          if (item.status === 'voided' || item.status === 'served') return item;
-          if (stationFilter !== 'all' && item.printerStation !== stationFilter) return item;
-          if (hasPendingOrPrep) {
-            if (item.status === 'pending' || item.status === 'queued' || item.status === 'preparing') {
-              return { ...item, status: 'ready' as const };
-            }
-            return item;
-          }
-          if (item.status === 'ready') {
-            return { ...item, status: 'served' as const };
-          }
-          return item;
-        });
-        return {
-          ...order,
-          items: updatedItems,
-          status: deriveOrderStatus(updatedItems, order.status),
-        };
+      prev.map((order) =>
+        order.id === orderId ? { ...order, items: updatedItems, status: nextStatus } : order
+      )
+    );
+    runCloudWrite((uid) =>
+      updateWorkspaceDoc(uid, 'orders', orderId, {
+        items: updatedItems,
+        status: nextStatus,
       })
     );
   };
@@ -446,7 +761,11 @@ export default function App() {
     const targetOrder = orders.find((o) => o.id === orderId);
     if (!targetOrder) return null;
 
-    const totals = computeOrderTotals(targetOrder.items, targetOrder.discountPercentage);
+    const totals = computeOrderTotals(
+      targetOrder.items,
+      targetOrder.discountPercentage,
+      getOrderFlatDiscount(targetOrder)
+    );
     const currentBalances = computeOrderPaymentBalances(
       totals.total,
       targetOrder.payments,
@@ -462,6 +781,7 @@ export default function App() {
     if (appliedAmount <= 0) return null;
 
     const nowTime = new Date().toTimeString().slice(0, 5);
+    const nowIso = `${BUSINESS_DATE}T${nowTime}:00`;
     const paymentId = `pay-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     const newPayment = {
       id: paymentId,
@@ -470,7 +790,7 @@ export default function App() {
       amount: appliedAmount,
       tendered: method === 'cash' ? roundMoney(Math.max(appliedAmount, tendered)) : appliedAmount,
       changeDue: method === 'cash' ? Math.max(0, roundMoney(tendered - appliedAmount)) : 0,
-      paidAt: `${BUSINESS_DATE}T${nowTime}:00`,
+      paidAt: nowIso,
     };
 
     const nextPayments = [...targetOrder.payments, newPayment];
@@ -481,40 +801,126 @@ export default function App() {
     );
     const isFullyPaid = nextBalances.remaining <= 0.01;
 
+    const attachedCust = targetOrder.customerId
+      ? customers.find((c) => c.id === targetOrder.customerId)
+      : undefined;
+    const earnedPts =
+      isFullyPaid && attachedCust && !targetOrder.pointsEarned
+        ? computeLoyaltyPointsEarned(totals.total, attachedCust.tier)
+        : 0;
+
+    const invoiceNumber = isFullyPaid
+      ? targetOrder.invoiceNumber ?? `INV-${2050 + orders.length}`
+      : targetOrder.invoiceNumber;
+    const nextItems = isFullyPaid
+      ? targetOrder.items.map((i) => (i.status === 'voided' ? i : { ...i, status: 'served' as const }))
+      : targetOrder.items;
+    const nextStatus: OrderStatus = isFullyPaid ? 'paid' : targetOrder.status;
+    const nextPointsEarned = earnedPts > 0 ? earnedPts : targetOrder.pointsEarned;
+
     setOrders((prev) =>
-      prev.map((order) => {
-        if (order.id !== orderId) return order;
-        const invoiceNumber = order.invoiceNumber ?? `INV-${2050 + prev.length}`;
-        return {
-          ...order,
-          status: isFullyPaid ? 'paid' : order.status,
-          invoiceNumber: isFullyPaid ? invoiceNumber : order.invoiceNumber,
-          receiptPrinted: true,
-          items: isFullyPaid
-            ? order.items.map((i) => (i.status === 'voided' ? i : { ...i, status: 'served' }))
-            : order.items,
-          payments: nextPayments,
-        };
-      })
+      prev.map((order) =>
+        order.id === orderId
+          ? {
+              ...order,
+              status: nextStatus,
+              invoiceNumber,
+              pointsEarned: nextPointsEarned,
+              receiptPrinted: true,
+              items: nextItems,
+              payments: nextPayments,
+            }
+          : order
+      )
     );
 
-    // Deduct recipe ingredients once the order is fully settled
+    const nextSkus = isFullyPaid
+      ? applyRecipeDeductions(skus, targetOrder.items, menuItems, targetOrder.branchId)
+      : skus;
+    const changedSkus = isFullyPaid
+      ? nextSkus.filter((nextSku, idx) => nextSku.balance !== skus[idx]?.balance)
+      : [];
+
+    let earnTx: LoyaltyPointsTransaction | undefined;
     if (isFullyPaid) {
-      setSkus((prevSkus) =>
-        applyRecipeDeductions(prevSkus, targetOrder.items, menuItems, targetOrder.branchId)
-      );
+      setSkus(nextSkus);
+
+      if (attachedCust) {
+        setCustomers((prev) =>
+          prev.map((c) =>
+            c.id === attachedCust.id
+              ? {
+                  ...c,
+                  pointsBalance: c.pointsBalance + earnedPts,
+                  totalSpend: roundMoney(c.totalSpend + totals.total),
+                  ordersCount: c.ordersCount + 1,
+                }
+              : c
+          )
+        );
+        if (earnedPts > 0) {
+          earnTx = {
+            id: `tx-earn-${Date.now()}`,
+            customerId: attachedCust.id,
+            customerName: attachedCust.name,
+            orderId: targetOrder.id,
+            type: 'earned',
+            points: earnedPts,
+            amountEGP: totals.total,
+            createdAt: nowIso,
+            notes: `Earned on ${targetOrder.orderNumber} (${attachedCust.tier} tier)`,
+          };
+          setLoyaltyTransactions((prev) => [earnTx!, ...prev]);
+        }
+      }
     }
 
-    // Add cash payment to open till if settled in cash
-    if (method === 'cash') {
+    const openTillForOrder =
+      method === 'cash'
+        ? tillSessions.find((t) => t.branchId === targetOrder.branchId && t.status === 'open')
+        : undefined;
+    if (openTillForOrder) {
+      const nextCashSales = roundMoney(openTillForOrder.cashSales + appliedAmount);
       setTillSessions((prevTills) =>
         prevTills.map((till) =>
-          till.branchId === targetOrder.branchId && till.status === 'open'
-            ? { ...till, cashSales: roundMoney(till.cashSales + appliedAmount) }
-            : till
+          till.id === openTillForOrder.id ? { ...till, cashSales: nextCashSales } : till
         )
       );
     }
+
+    runCloudWrite(async (uid) => {
+      await updateWorkspaceDoc(uid, 'orders', orderId, {
+        status: nextStatus,
+        invoiceNumber,
+        pointsEarned: nextPointsEarned,
+        receiptPrinted: true,
+        items: nextItems,
+        payments: nextPayments,
+      });
+      for (const s of changedSkus) {
+        await updateWorkspaceDoc(uid, 'skus', s.id, { balance: s.balance });
+      }
+      if (isFullyPaid && attachedCust) {
+        await updateWorkspaceDoc(uid, 'customers', attachedCust.id, {
+          pointsBalance: attachedCust.pointsBalance + earnedPts,
+          totalSpend: roundMoney(attachedCust.totalSpend + totals.total),
+          ordersCount: attachedCust.ordersCount + 1,
+        });
+        if (earnTx) {
+          await createWorkspaceDoc(
+            uid,
+            'loyaltyTransactions',
+            earnTx.id,
+            toFirestoreLoyaltyTransaction(earnTx, uid, uid)
+          );
+        }
+      }
+      if (openTillForOrder) {
+        await updateWorkspaceDoc(uid, 'tillSessions', openTillForOrder.id, {
+          cashSales: roundMoney(openTillForOrder.cashSales + appliedAmount),
+        });
+      }
+    });
 
     return paymentId;
   };
@@ -522,8 +928,14 @@ export default function App() {
   const handleReturnOrder = (orderId: string, reason: string, method: PaymentMethod) => {
     const targetOrder = orders.find((o) => o.id === orderId);
     if (!targetOrder || targetOrder.status !== 'paid') return;
-    const totals = computeOrderTotals(targetOrder.items, targetOrder.discountPercentage);
+    const totals = computeOrderTotals(
+      targetOrder.items,
+      targetOrder.discountPercentage,
+      getOrderFlatDiscount(targetOrder)
+    );
     const nowTime = new Date().toTimeString().slice(0, 5);
+    const returnedAt = `${BUSINESS_DATE}T${nowTime}:00`;
+    const returnReason = reason.trim() || 'Customer return';
 
     setOrders((prev) =>
       prev.map((order) =>
@@ -531,8 +943,8 @@ export default function App() {
           ? {
               ...order,
               status: 'returned',
-              returnedAt: `${BUSINESS_DATE}T${nowTime}:00`,
-              returnReason: reason.trim() || 'Customer return',
+              returnedAt,
+              returnReason,
               returnMethod: method,
               returnApprovedBy: activeCashier.name,
             }
@@ -540,15 +952,34 @@ export default function App() {
       )
     );
 
-    if (method === 'cash') {
+    const openTillForOrder =
+      method === 'cash'
+        ? tillSessions.find((t) => t.branchId === targetOrder.branchId && t.status === 'open')
+        : undefined;
+    if (openTillForOrder) {
       setTillSessions((prevTills) =>
         prevTills.map((till) =>
-          till.branchId === targetOrder.branchId && till.status === 'open'
+          till.id === openTillForOrder.id
             ? { ...till, cashRefunds: roundMoney(till.cashRefunds + totals.total) }
             : till
         )
       );
     }
+
+    runCloudWrite(async (uid) => {
+      await updateWorkspaceDoc(uid, 'orders', orderId, {
+        status: 'returned',
+        returnedAt,
+        returnReason,
+        returnMethod: method,
+        returnApprovedBy: activeCashier.name,
+      });
+      if (openTillForOrder) {
+        await updateWorkspaceDoc(uid, 'tillSessions', openTillForOrder.id, {
+          cashRefunds: roundMoney(openTillForOrder.cashRefunds + totals.total),
+        });
+      }
+    });
   };
 
   const handleSubmitQrGuestOrder = (tableId: string, items: OrderLineItem[]) => {
@@ -576,6 +1007,9 @@ export default function App() {
       receiptPrinted: false,
     };
     setOrders((prev) => [qrOrder, ...prev]);
+    runCloudWrite((uid) =>
+      createWorkspaceDoc(uid, 'orders', qrOrder.id, toFirestoreOrder(qrOrder, uid, uid))
+    );
   };
 
   const handleOpenNewTill = (cashboxName: string, openingAmount: number) => {
@@ -594,6 +1028,14 @@ export default function App() {
       operations: [],
     };
     setTillSessions((prev) => [newSession, ...prev]);
+    runCloudWrite((uid) =>
+      createWorkspaceDoc(
+        uid,
+        'tillSessions',
+        newSession.id,
+        toFirestoreTillSession(newSession, uid, uid)
+      )
+    );
   };
 
   const handleRecordTillOperation = (
@@ -602,6 +1044,8 @@ export default function App() {
     amount: number,
     notes: string
   ) => {
+    const targetTill = tillSessions.find((t) => t.id === tillId);
+    if (!targetTill) return;
     const nowTime = new Date().toTimeString().slice(0, 5);
     const newOp: TillOperation = {
       id: `op-${Date.now()}`,
@@ -611,36 +1055,51 @@ export default function App() {
       createdAt: `${BUSINESS_DATE}T${nowTime}:00`,
       createdBy: activeCashier.name,
     };
+    const nextOps = [...targetTill.operations, newOp];
     setTillSessions((prev) =>
-      prev.map((t) =>
-        t.id === tillId ? { ...t, operations: [...t.operations, newOp] } : t
-      )
+      prev.map((t) => (t.id === tillId ? { ...t, operations: nextOps } : t))
+    );
+    runCloudWrite((uid) =>
+      updateWorkspaceDoc(uid, 'tillSessions', tillId, { operations: nextOps })
     );
   };
 
   const handleCloseTill = (tillId: string, countedCash: number) => {
     const nowTime = new Date().toTimeString().slice(0, 5);
+    const closedAt = `${BUSINESS_DATE}T${nowTime}:00`;
     setTillSessions((prev) =>
       prev.map((t) =>
         t.id === tillId
           ? {
               ...t,
               status: 'closed',
-              closedAt: `${BUSINESS_DATE}T${nowTime}:00`,
+              closedAt,
               countedClosingAmount: countedCash,
             }
           : t
       )
     );
+    runCloudWrite((uid) =>
+      updateWorkspaceDoc(uid, 'tillSessions', tillId, {
+        status: 'closed',
+        closedAt,
+        countedClosingAmount: countedCash,
+      })
+    );
   };
 
   const handleTransferTable = (orderId: string, targetTableId: string) => {
     const targetTable = DINING_TABLES.find((tb) => tb.id === targetTableId);
-    if (!targetTable) return;
-    setOrders((prev) =>
-      prev.map((order) =>
-        order.id === orderId ? transferTableOrder(order, targetTable) : order
-      )
+    const targetOrder = orders.find((o) => o.id === orderId);
+    if (!targetTable || !targetOrder) return;
+    const updated = transferTableOrder(targetOrder, targetTable);
+    setOrders((prev) => prev.map((order) => (order.id === orderId ? updated : order)));
+    runCloudWrite((uid) =>
+      updateWorkspaceDoc(uid, 'orders', orderId, {
+        tableId: updated.tableId,
+        tableName: updated.tableName,
+        notes: updated.notes,
+      })
     );
   };
 
@@ -650,6 +1109,8 @@ export default function App() {
     if (!sourceOrder || !destinationOrder || sourceOrderId === destinationOrderId) return;
 
     const { mergedOrder } = mergeTableOrders(sourceOrder, destinationOrder);
+    const voidedSourceNotes = `[Merged into ${destinationOrder.orderNumber} (${destinationOrder.tableName ?? 'table'})]`;
+    const voidedSourceItems = sourceOrder.items.map((i) => ({ ...i, status: 'voided' as const }));
 
     setOrders((prev) =>
       prev.map((order) => {
@@ -662,13 +1123,40 @@ export default function App() {
             status: 'voided' as const,
             tableId: undefined,
             tableName: undefined,
-            notes: `[Merged into ${destinationOrder.orderNumber} (${destinationOrder.tableName ?? 'table'})]`,
-            items: order.items.map((i) => ({ ...i, status: 'voided' as const })),
+            notes: voidedSourceNotes,
+            items: voidedSourceItems,
           };
         }
         return order;
       })
     );
+
+    runCloudWrite(async (uid) => {
+      await updateWorkspaceDoc(
+        uid,
+        'orders',
+        destinationOrderId,
+        {
+          items: mergedOrder.items,
+          guestCount: mergedOrder.guestCount,
+          notes: mergedOrder.notes,
+          payments: mergedOrder.payments,
+          printerJobs: mergedOrder.printerJobs,
+        },
+        destinationOrder.splitChecks ? ['splitChecks'] : []
+      );
+      await updateWorkspaceDoc(
+        uid,
+        'orders',
+        sourceOrderId,
+        {
+          status: 'voided',
+          notes: voidedSourceNotes,
+          items: voidedSourceItems,
+        },
+        ['tableId', 'tableName']
+      );
+    });
   };
 
   const handleTransferItems = (
@@ -685,17 +1173,19 @@ export default function App() {
       destinationOrder,
       itemIdsToTransfer
     );
+    const emptied = updatedSource.items.length === 0;
+    const emptyNotes = `[All items moved to ${destinationOrder.tableName ?? destinationOrder.orderNumber}]`;
 
     setOrders((prev) =>
       prev.map((order) => {
         if (order.id === sourceOrderId) {
-          if (updatedSource.items.length === 0) {
+          if (emptied) {
             return {
               ...updatedSource,
               status: 'voided' as const,
               tableId: undefined,
               tableName: undefined,
-              notes: `[All items moved to ${destinationOrder.tableName ?? destinationOrder.orderNumber}]`,
+              notes: emptyNotes,
             };
           }
           return updatedSource;
@@ -706,20 +1196,54 @@ export default function App() {
         return order;
       })
     );
+
+    runCloudWrite(async (uid) => {
+      if (emptied) {
+        await updateWorkspaceDoc(
+          uid,
+          'orders',
+          sourceOrderId,
+          {
+            items: updatedSource.items,
+            status: 'voided',
+            notes: emptyNotes,
+          },
+          ['tableId', 'tableName', ...(sourceOrder.splitChecks ? ['splitChecks'] : [])]
+        );
+      } else {
+        await updateWorkspaceDoc(
+          uid,
+          'orders',
+          sourceOrderId,
+          { items: updatedSource.items },
+          sourceOrder.splitChecks ? ['splitChecks'] : []
+        );
+      }
+      await updateWorkspaceDoc(
+        uid,
+        'orders',
+        destinationOrderId,
+        { items: updatedDestination.items },
+        destinationOrder.splitChecks ? ['splitChecks'] : []
+      );
+    });
   };
 
   const handleAdjustStock = (skuId: string, mode: 'restock' | 'waste' | 'set', qty: number) => {
+    const targetSku = skus.find((s) => s.id === skuId);
+    if (!targetSku) return;
+    const nextBalance =
+      mode === 'restock'
+        ? roundMoney(targetSku.balance + qty)
+        : mode === 'waste'
+        ? Math.max(0, roundMoney(targetSku.balance - qty))
+        : roundMoney(qty);
+
     setSkus((prev) =>
-      prev.map((sku) => {
-        if (sku.id !== skuId) return sku;
-        const nextBalance =
-          mode === 'restock'
-            ? roundMoney(sku.balance + qty)
-            : mode === 'waste'
-            ? Math.max(0, roundMoney(sku.balance - qty))
-            : roundMoney(qty);
-        return { ...sku, balance: nextBalance };
-      })
+      prev.map((sku) => (sku.id === skuId ? { ...sku, balance: nextBalance } : sku))
+    );
+    runCloudWrite((uid) =>
+      updateWorkspaceDoc(uid, 'skus', skuId, { balance: nextBalance })
     );
   };
 
@@ -747,8 +1271,23 @@ export default function App() {
       items: varianceSummary.items,
     };
 
+    const nextSkus = reconcileStocktake(skus, counts, activeBranchId);
+    const changedSkus = nextSkus.filter((nextSku, idx) => nextSku.balance !== skus[idx]?.balance);
+
     setStocktakeSessions((prev) => [newSession, ...prev]);
-    setSkus((prev) => reconcileStocktake(prev, counts, activeBranchId));
+    setSkus(nextSkus);
+
+    runCloudWrite(async (uid) => {
+      await createWorkspaceDoc(
+        uid,
+        'stocktakeSessions',
+        newSession.id,
+        toFirestoreStocktakeSession(newSession, uid, uid)
+      );
+      for (const s of changedSkus) {
+        await updateWorkspaceDoc(uid, 'skus', s.id, { balance: s.balance });
+      }
+    });
   };
 
   const handleCreatePurchaseOrder = (payload: {
@@ -774,6 +1313,9 @@ export default function App() {
       notes: payload.notes,
     };
     setPurchaseOrders((prev) => [newPo, ...prev]);
+    runCloudWrite((uid) =>
+      createWorkspaceDoc(uid, 'purchaseOrders', newPo.id, toFirestorePurchaseOrder(newPo, uid, uid))
+    );
   };
 
   const handleReceivePO = (poId: string) => {
@@ -781,10 +1323,26 @@ export default function App() {
     if (!targetPo) return;
     const nowIso = new Date().toISOString();
     const { updatedSkus, updatedPo } = receivePurchaseOrderEngine(skus, targetPo, nowIso);
+    const changedSkus = updatedSkus.filter(
+      (nextSku, idx) =>
+        nextSku.balance !== skus[idx]?.balance || nextSku.wacCost !== skus[idx]?.wacCost
+    );
     setSkus(updatedSkus);
     setPurchaseOrders((prev) =>
       prev.map((po) => (po.id === poId ? updatedPo : po))
     );
+    runCloudWrite(async (uid) => {
+      await updateWorkspaceDoc(uid, 'purchaseOrders', poId, {
+        status: 'received',
+        receivedAt: updatedPo.receivedAt,
+      });
+      for (const s of changedSkus) {
+        await updateWorkspaceDoc(uid, 'skus', s.id, {
+          balance: s.balance,
+          wacCost: s.wacCost,
+        });
+      }
+    });
   };
 
   const handleRecordWaste = (
@@ -814,26 +1372,48 @@ export default function App() {
       recordedBy: activeCashier.name,
     };
 
-    setWasteRecords((prev) => [newWasteRecord, ...prev]);
-    setSkus((prev) => recordWasteEngine(prev, skuId, quantity));
-  };
+    const nextSkus = recordWasteEngine(skus, skuId, quantity);
+    const updatedSku = nextSkus.find((s) => s.id === skuId);
 
-  const handleReorderFamily = (familyId: string, direction: 'up' | 'down') => {
-    setFamilyCategories((prev) => {
-      const sorted = [...prev].sort((a, b) => a.sortOrder - b.sortOrder);
-      const idx = sorted.findIndex((f) => f.id === familyId);
-      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
-      if (idx < 0 || targetIdx < 0 || targetIdx >= sorted.length) return prev;
-      const temp = sorted[idx].sortOrder;
-      sorted[idx] = { ...sorted[idx], sortOrder: sorted[targetIdx].sortOrder };
-      sorted[targetIdx] = { ...sorted[targetIdx], sortOrder: temp };
-      return sorted;
+    setWasteRecords((prev) => [newWasteRecord, ...prev]);
+    setSkus(nextSkus);
+
+    runCloudWrite(async (uid) => {
+      await createWorkspaceDoc(
+        uid,
+        'wasteRecords',
+        newWasteRecord.id,
+        toFirestoreWasteRecord(newWasteRecord, uid, uid)
+      );
+      if (updatedSku) {
+        await updateWorkspaceDoc(uid, 'skus', skuId, { balance: updatedSku.balance });
+      }
     });
   };
 
+  const handleReorderFamily = (familyId: string, direction: 'up' | 'down') => {
+    const sorted = [...familyCategories].sort((a, b) => a.sortOrder - b.sortOrder);
+    const idx = sorted.findIndex((f) => f.id === familyId);
+    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= sorted.length) return;
+    const firstOrder = sorted[idx].sortOrder;
+    const secondOrder = sorted[targetIdx].sortOrder;
+    const firstId = sorted[idx].id;
+    const secondId = sorted[targetIdx].id;
 
+    sorted[idx] = { ...sorted[idx], sortOrder: secondOrder };
+    sorted[targetIdx] = { ...sorted[targetIdx], sortOrder: firstOrder };
+    setFamilyCategories(sorted);
 
-  const handleAddCustomer = (payload: Omit<Customer, 'id' | 'joinedDate' | 'pointsBalance' | 'totalSpend' | 'ordersCount'>) => {
+    runCloudWrite(async (uid) => {
+      await updateWorkspaceDoc(uid, 'familyCategories', firstId, { sortOrder: secondOrder });
+      await updateWorkspaceDoc(uid, 'familyCategories', secondId, { sortOrder: firstOrder });
+    });
+  };
+
+  const handleAddCustomer = (
+    payload: Omit<Customer, 'id' | 'joinedDate' | 'pointsBalance' | 'totalSpend' | 'ordersCount'>
+  ): Customer => {
     const newCust: Customer = {
       id: `cust-${Date.now()}`,
       ...payload,
@@ -843,6 +1423,10 @@ export default function App() {
       joinedDate: new Date().toISOString().slice(0, 10),
     };
     setCustomers((prev) => [newCust, ...prev]);
+    runCloudWrite((uid) =>
+      createWorkspaceDoc(uid, 'customers', newCust.id, toFirestoreCustomer(newCust, uid, uid))
+    );
+    return newCust;
   };
 
   const handleAddPromoCode = (payload: Omit<PromoCode, 'id' | 'usageCount' | 'isActive'>) => {
@@ -853,11 +1437,20 @@ export default function App() {
       usageCount: 0,
     };
     setPromoCodes((prev) => [newPromo, ...prev]);
+    runCloudWrite((uid) =>
+      createWorkspaceDoc(uid, 'promoCodes', newPromo.id, toFirestorePromoCode(newPromo, uid, uid))
+    );
   };
 
   const handleTogglePromoActive = (promoId: string) => {
+    const target = promoCodes.find((p) => p.id === promoId);
+    if (!target) return;
+    const nextActive = !target.isActive;
     setPromoCodes((prev) =>
-      prev.map((p) => (p.id === promoId ? { ...p, isActive: !p.isActive } : p))
+      prev.map((p) => (p.id === promoId ? { ...p, isActive: nextActive } : p))
+    );
+    runCloudWrite((uid) =>
+      updateWorkspaceDoc(uid, 'promoCodes', promoId, { isActive: nextActive })
     );
   };
 
@@ -881,6 +1474,16 @@ export default function App() {
       notes,
     };
     setLoyaltyTransactions((prev) => [newTx, ...prev]);
+
+    runCloudWrite(async (uid) => {
+      await updateWorkspaceDoc(uid, 'customers', customerId, { pointsBalance: nextBalance });
+      await createWorkspaceDoc(
+        uid,
+        'loyaltyTransactions',
+        newTx.id,
+        toFirestoreLoyaltyTransaction(newTx, uid, uid)
+      );
+    });
   };
 
   const handleClockIn = (staffId: string, pin: string): boolean => {
@@ -907,6 +1510,19 @@ export default function App() {
     };
 
     setAttendanceRecords((prev) => [newRecord, ...prev]);
+
+    runCloudWrite(async (uid) => {
+      await updateWorkspaceDoc(uid, 'staffMembers', staffId, {
+        status: 'clocked_in',
+        lastClockIn: nowTime,
+      });
+      await createWorkspaceDoc(
+        uid,
+        'attendanceRecords',
+        newRecord.id,
+        toFirestoreAttendanceRecord(newRecord, uid, uid)
+      );
+    });
     return true;
   };
 
@@ -921,22 +1537,43 @@ export default function App() {
       prev.map((s) => (s.id === staffId ? { ...s, status: 'clocked_out' } : s))
     );
 
+    const openRecs = attendanceRecords.filter(
+      (rec) => rec.staffId === staffId && rec.status === 'clocked_in'
+    );
+    const updatedAttMap = new Map<string, { clockOutTime: string; totalHours: number }>();
+    for (const rec of openRecs) {
+      const inTime = new Date(rec.clockInTime).getTime();
+      const outTime = new Date(nowTime).getTime();
+      const diffHrs = Math.max(0.25, (outTime - inTime) / (1000 * 60 * 60));
+      updatedAttMap.set(rec.id, {
+        clockOutTime: nowTime,
+        totalHours: Number(diffHrs.toFixed(2)),
+      });
+    }
+
     setAttendanceRecords((prev) =>
       prev.map((rec) => {
-        if (rec.staffId === staffId && rec.status === 'clocked_in') {
-          const inTime = new Date(rec.clockInTime).getTime();
-          const outTime = new Date(nowTime).getTime();
-          const diffHrs = Math.max(0.25, (outTime - inTime) / (1000 * 60 * 60));
-          return {
-            ...rec,
-            clockOutTime: nowTime,
-            totalHours: Number(diffHrs.toFixed(2)),
-            status: 'clocked_out',
-          };
-        }
-        return rec;
+        const upd = updatedAttMap.get(rec.id);
+        if (!upd) return rec;
+        return {
+          ...rec,
+          clockOutTime: upd.clockOutTime,
+          totalHours: upd.totalHours,
+          status: 'clocked_out',
+        };
       })
     );
+
+    runCloudWrite(async (uid) => {
+      await updateWorkspaceDoc(uid, 'staffMembers', staffId, { status: 'clocked_out' });
+      for (const [recId, upd] of updatedAttMap.entries()) {
+        await updateWorkspaceDoc(uid, 'attendanceRecords', recId, {
+          clockOutTime: upd.clockOutTime,
+          totalHours: upd.totalHours,
+          status: 'clocked_out',
+        });
+      }
+    });
     return true;
   };
 
@@ -956,6 +1593,9 @@ export default function App() {
       status: 'clocked_out',
     };
     setStaffMembers((prev) => [newStaff, ...prev]);
+    runCloudWrite((uid) =>
+      createWorkspaceDoc(uid, 'staffMembers', newStaff.id, toFirestoreStaffMember(newStaff, uid, uid))
+    );
   };
 
 
@@ -982,6 +1622,15 @@ export default function App() {
       pendingQrCount={pendingQrCount}
       lowStockCount={lowStockCount}
       openOrdersCount={branchOpenOrders.length}
+      cloudAuthReady={authReady}
+      cloudUserEmail={firebaseUser?.email ?? null}
+      cloudUserDisplayName={firebaseUser?.displayName ?? null}
+      cloudWorkspaceSeeded={cloudWorkspaceSeeded}
+      cloudSyncing={cloudSyncing}
+      cloudAuthError={cloudAuthError}
+      onSignInGoogle={handleSignInGoogle}
+      onSignOut={handleSignOutCloud}
+      onSeedWorkspaceToCloud={handleSeedWorkspaceToCloud}
     >
       {activeNav === 'dashboard' && (
         <DashboardView
@@ -1014,10 +1663,13 @@ export default function App() {
           discounts={DISCOUNT_RULES}
           tables={DINING_TABLES}
           openOrders={orders}
+          customers={customers}
+          promoCodes={promoCodes}
           preselectedTableId={preselectedTableId}
           addingToOrder={addingToOrder}
           onCancelAddToOrder={() => setAddingToOrderId(null)}
           onOpenTillScreen={() => setActiveNav('finance')}
+          onQuickAddCustomer={handleAddCustomer}
           onSubmitOrder={handleSubmitPosOrder}
           onAddItemsToExistingOrder={handleAddItemsToExistingOrder}
           onRequestPayment={(oid) => {
@@ -1100,20 +1752,32 @@ export default function App() {
           tables={DINING_TABLES}
           canViewCosts={activeCashier.canViewCosts}
           initialPreviewTableId={studioPreviewTableId}
-          onToggleItemAvailability={(itemId) =>
+          onToggleItemAvailability={(itemId) => {
+            const target = menuItems.find((m) => m.id === itemId);
+            if (!target) return;
+            const nextAvail = !target.isAvailable;
             setMenuItems((prev) =>
-              prev.map((m) => (m.id === itemId ? { ...m, isAvailable: !m.isAvailable } : m))
-            )
-          }
-          onToggleDigitalPublish={(itemId) =>
+              prev.map((m) => (m.id === itemId ? { ...m, isAvailable: nextAvail } : m))
+            );
+            runCloudWrite((uid) =>
+              updateWorkspaceDoc(uid, 'menuItems', itemId, { isAvailable: nextAvail })
+            );
+          }}
+          onToggleDigitalPublish={(itemId) => {
+            const target = menuItems.find((m) => m.id === itemId);
+            if (!target) return;
+            const nextPub = !target.publishedInDigitalMenu;
             setMenuItems((prev) =>
               prev.map((m) =>
-                m.id === itemId
-                  ? { ...m, publishedInDigitalMenu: !m.publishedInDigitalMenu }
-                  : m
+                m.id === itemId ? { ...m, publishedInDigitalMenu: nextPub } : m
               )
-            )
-          }
+            );
+            runCloudWrite((uid) =>
+              updateWorkspaceDoc(uid, 'menuItems', itemId, {
+                publishedInDigitalMenu: nextPub,
+              })
+            );
+          }}
           onReorderFamily={handleReorderFamily}
           onSubmitQrGuestOrder={handleSubmitQrGuestOrder}
         />

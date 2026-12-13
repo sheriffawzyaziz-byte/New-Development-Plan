@@ -39,6 +39,7 @@ import {
   computeOrderTotals,
   computeSplitChecks,
   formatMoney,
+  getOrderFlatDiscount,
   roundMoney,
 } from '../lib/tallyboxEngine';
 
@@ -219,8 +220,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       if (statusFilter === 'paid' && o.status !== 'paid') return false;
       if (q) {
         const hay = `${o.orderNumber} ${o.invoiceNumber ?? ''} ${o.customerName ?? ''} ${
-          o.tableName ?? ''
-        }`.toLowerCase();
+          o.customerPhone ?? ''
+        } ${o.promoCodeText ?? ''} ${o.tableName ?? ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -238,7 +239,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     if (!activePaymentOrder) return;
     const totals = computeOrderTotals(
       activePaymentOrder.items,
-      activePaymentOrder.discountPercentage
+      activePaymentOrder.discountPercentage,
+      getOrderFlatDiscount(activePaymentOrder)
     );
     const balances = computeOrderPaymentBalances(
       totals.total,
@@ -323,7 +325,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   };
 
   const openPaymentFor = (order: RestaurantOrder) => {
-    const totals = computeOrderTotals(order.items, order.discountPercentage);
+    const totals = computeOrderTotals(
+      order.items,
+      order.discountPercentage,
+      getOrderFlatDiscount(order)
+    );
     const balances = computeOrderPaymentBalances(totals.total, order.payments, order.splitChecks);
     setPayMethod('card');
     setShowSplitBuilder(false);
@@ -469,7 +475,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             }`}
           >
             {pendingQrOrders.map((qrOrder) => {
-              const totals = computeOrderTotals(qrOrder.items, qrOrder.discountPercentage);
+              const totals = computeOrderTotals(
+                qrOrder.items,
+                qrOrder.discountPercentage,
+                getOrderFlatDiscount(qrOrder)
+              );
               return (
                 <div
                   key={qrOrder.id}
@@ -826,7 +836,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                     </tr>
                   ) : (
                     filteredOrders.map((order) => {
-                      const totals = computeOrderTotals(order.items, order.discountPercentage);
+                      const totals = computeOrderTotals(
+                        order.items,
+                        order.discountPercentage,
+                        getOrderFlatDiscount(order)
+                      );
                       const balances = computeOrderPaymentBalances(
                         totals.total,
                         order.payments,
@@ -860,7 +874,20 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                             </div>
                           </td>
                           <td className="px-4 py-3.5 font-medium">
-                            {order.customerName ?? (isAr ? 'عميل صالة' : 'Walk-in')}
+                            <div>{order.customerName ?? (isAr ? 'عميل صالة' : 'Walk-in')}</div>
+                            {(order.customerPhone || order.promoCodeText || (order.pointsRedeemed ?? 0) > 0) && (
+                              <div className="text-[11px] text-[var(--tb-mu)] font-mono-num mt-0.5">
+                                {[
+                                  order.customerPhone,
+                                  order.promoCodeText ? order.promoCodeText : null,
+                                  (order.pointsRedeemed ?? 0) > 0
+                                    ? `${order.pointsRedeemed} ${isAr ? 'نقطة' : 'pts'}`
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </div>
+                            )}
                           </td>
                           <td className="px-4 py-3.5 text-[var(--tb-mu)]">
                             {order.orderType === 'dine_in'
@@ -960,6 +987,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 <p className="text-xs text-[var(--tb-mu)] mt-1">
                   {activeDetailOrder.tableName ? `${activeDetailOrder.tableName} · ` : ''}
                   {activeDetailOrder.waiterName} · {activeDetailOrder.createdAt.slice(11, 16)}
+                  {activeDetailOrder.customerName ? ` · ${activeDetailOrder.customerName}` : ''}
+                  {activeDetailOrder.customerPhone ? ` (${activeDetailOrder.customerPhone})` : ''}
+                  {activeDetailOrder.customerTier ? ` · ${activeDetailOrder.customerTier.toUpperCase()}` : ''}
                 </p>
               </div>
               <button
@@ -1155,12 +1185,16 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               {(() => {
                 const totals = computeOrderTotals(
                   activeDetailOrder.items,
-                  activeDetailOrder.discountPercentage
+                  activeDetailOrder.discountPercentage,
+                  getOrderFlatDiscount(activeDetailOrder)
                 );
                 const balances = computeOrderPaymentBalances(
                   totals.total,
                   activeDetailOrder.payments,
                   activeDetailOrder.splitChecks
+                );
+                const ruleDiscountAmount = roundMoney(
+                  totals.discountAmount - totals.flatDiscountAmount
                 );
                 return (
                   <div className="rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-s2)]/40 p-4 space-y-1.5 text-xs">
@@ -1168,10 +1202,38 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       <span>{isAr ? 'الإجمالي الفرعي' : 'Subtotal'}</span>
                       <span className="font-mono-num">{formatMoney(totals.subtotal)}</span>
                     </div>
-                    {totals.discountAmount > 0 && (
+                    {ruleDiscountAmount > 0 && (
                       <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
-                        <span>{isAr ? 'الخصم' : 'Discount'}</span>
-                        <span className="font-mono-num">-{formatMoney(totals.discountAmount)}</span>
+                        <span>
+                          {isAr
+                            ? `خصم (${activeDetailOrder.discountPercentage}%)`
+                            : `Discount (${activeDetailOrder.discountPercentage}%)`}
+                        </span>
+                        <span className="font-mono-num">-{formatMoney(ruleDiscountAmount)}</span>
+                      </div>
+                    )}
+                    {(activeDetailOrder.promoDiscountAmount ?? 0) > 0 && (
+                      <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                        <span>
+                          {isAr
+                            ? `كود خصم (${activeDetailOrder.promoCodeText ?? 'PROMO'})`
+                            : `Promo (${activeDetailOrder.promoCodeText ?? 'PROMO'})`}
+                        </span>
+                        <span className="font-mono-num">
+                          -{formatMoney(activeDetailOrder.promoDiscountAmount ?? 0)}
+                        </span>
+                      </div>
+                    )}
+                    {(activeDetailOrder.pointsDiscountAmount ?? 0) > 0 && (
+                      <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                        <span>
+                          {isAr
+                            ? `نقاط ولاء مستبدلة (${activeDetailOrder.pointsRedeemed ?? 0})`
+                            : `Loyalty Redeemed (${activeDetailOrder.pointsRedeemed ?? 0} pts)`}
+                        </span>
+                        <span className="font-mono-num">
+                          -{formatMoney(activeDetailOrder.pointsDiscountAmount ?? 0)}
+                        </span>
                       </div>
                     )}
                     <div className="flex justify-between text-[var(--tb-mu)]">
@@ -1182,6 +1244,12 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       <span>{isAr ? 'الإجمالي' : 'Total'}</span>
                       <span className="font-mono-num">{formatMoney(totals.total)}</span>
                     </div>
+                    {(activeDetailOrder.pointsEarned ?? 0) > 0 && (
+                      <div className="flex justify-between text-xs font-semibold text-emerald-600 dark:text-emerald-400 pt-1">
+                        <span>{isAr ? 'نقاط الولاء المكتسبة' : 'Loyalty points earned'}</span>
+                        <span className="font-mono-num">+{activeDetailOrder.pointsEarned}</span>
+                      </div>
+                    )}
                     {balances.totalPaid > 0 && balances.remaining > 0.01 && (
                       <div className="flex justify-between text-xs font-semibold text-amber-600 dark:text-amber-400 pt-1">
                         <span>{isAr ? 'الرصيد المتبقي' : 'Balance remaining'}</span>
@@ -1374,7 +1442,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       {activePaymentOrder && (() => {
         const totals = computeOrderTotals(
           activePaymentOrder.items,
-          activePaymentOrder.discountPercentage
+          activePaymentOrder.discountPercentage,
+          getOrderFlatDiscount(activePaymentOrder)
         );
         const balances = computeOrderPaymentBalances(
           totals.total,
@@ -1415,7 +1484,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               splitMethod,
               splitCheckCount,
               splitPercentages,
-              splitItemAssignments
+              splitItemAssignments,
+              getOrderFlatDiscount(activePaymentOrder)
             )
           : [];
 
@@ -1996,8 +2066,10 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       {thermalPreview && activeThermalOrder && (() => {
         const totals = computeOrderTotals(
           activeThermalOrder.items,
-          activeThermalOrder.discountPercentage
+          activeThermalOrder.discountPercentage,
+          getOrderFlatDiscount(activeThermalOrder)
         );
+        const ruleDiscountAmount = roundMoney(totals.discountAmount - totals.flatDiscountAmount);
         const balances = computeOrderPaymentBalances(
           totals.total,
           activeThermalOrder.payments,
@@ -2145,6 +2217,23 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       <span className="text-zinc-600">Cashier</span>
                       <span>{activeCashier.name}</span>
                     </div>
+                    {activeThermalOrder.customerName && (
+                      <div className="flex justify-between">
+                        <span className="text-zinc-600">Guest</span>
+                        <span>
+                          {activeThermalOrder.customerName}
+                          {activeThermalOrder.customerTier
+                            ? ` (${activeThermalOrder.customerTier.toUpperCase()})`
+                            : ''}
+                        </span>
+                      </div>
+                    )}
+                    {activeThermalOrder.customerPhone && (
+                      <div className="flex justify-between">
+                        <span className="text-zinc-600">Phone</span>
+                        <span>{activeThermalOrder.customerPhone}</span>
+                      </div>
+                    )}
                   </div>
 
                   {thermalPreview.mode === 'guest_check' ? (
@@ -2179,10 +2268,22 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                           <span>Subtotal</span>
                           <span>{totals.subtotal.toFixed(2)} EGP</span>
                         </div>
-                        {totals.discountAmount > 0 && (
+                        {ruleDiscountAmount > 0 && (
                           <div className="flex justify-between">
                             <span>Discount ({activeThermalOrder.discountPercentage}%)</span>
-                            <span>-{totals.discountAmount.toFixed(2)} EGP</span>
+                            <span>-{ruleDiscountAmount.toFixed(2)} EGP</span>
+                          </div>
+                        )}
+                        {(activeThermalOrder.promoDiscountAmount ?? 0) > 0 && (
+                          <div className="flex justify-between">
+                            <span>Promo ({activeThermalOrder.promoCodeText ?? 'PROMO'})</span>
+                            <span>-{(activeThermalOrder.promoDiscountAmount ?? 0).toFixed(2)} EGP</span>
+                          </div>
+                        )}
+                        {(activeThermalOrder.pointsDiscountAmount ?? 0) > 0 && (
+                          <div className="flex justify-between">
+                            <span>Loyalty ({activeThermalOrder.pointsRedeemed ?? 0} pts)</span>
+                            <span>-{(activeThermalOrder.pointsDiscountAmount ?? 0).toFixed(2)} EGP</span>
                           </div>
                         )}
                         <div className="flex justify-between">
@@ -2221,6 +2322,18 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       )}
 
                       <div className="py-2.5 border-b border-dashed border-zinc-400 space-y-1 text-[11px]">
+                        {(activeThermalOrder.promoDiscountAmount ?? 0) > 0 && (
+                          <div className="flex justify-between">
+                            <span>Promo ({activeThermalOrder.promoCodeText ?? 'PROMO'})</span>
+                            <span>-{(activeThermalOrder.promoDiscountAmount ?? 0).toFixed(2)} EGP</span>
+                          </div>
+                        )}
+                        {(activeThermalOrder.pointsDiscountAmount ?? 0) > 0 && (
+                          <div className="flex justify-between">
+                            <span>Points redeemed ({activeThermalOrder.pointsRedeemed ?? 0})</span>
+                            <span>-{(activeThermalOrder.pointsDiscountAmount ?? 0).toFixed(2)} EGP</span>
+                          </div>
+                        )}
                         <div className="flex justify-between">
                           <span>Order total</span>
                           <span>{totals.total.toFixed(2)} EGP</span>
@@ -2239,6 +2352,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
                   {/* Thermal Footer */}
                   <div className="pt-3 text-center text-[10px] text-zinc-600 space-y-0.5">
+                    {(activeThermalOrder.pointsEarned ?? 0) > 0 && (
+                      <div className="font-bold text-zinc-900 pb-1">
+                        Loyalty earned: +{activeThermalOrder.pointsEarned} pts
+                      </div>
+                    )}
                     <div>Thank you for dining with us</div>
                     <div>www.tallybox.org · Powered by TallyBox</div>
                   </div>

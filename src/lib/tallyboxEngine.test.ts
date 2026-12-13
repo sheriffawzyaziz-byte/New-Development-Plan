@@ -850,6 +850,47 @@ test('validateAndApplyPromoCode validates minimum spend, caps, and percentage/fi
   assert.equal(resInvalid.isValid, false);
 });
 
+import { computeMaxRedeemablePoints, getOrderFlatDiscount } from './tallyboxEngine';
+
+test('computeOrderTotals and computeSplitChecks apply promo and loyalty flat discounts accurately', () => {
+  const items: OrderLineItem[] = [
+    {
+      id: 'i-1',
+      menuItemId: 'm-1',
+      name: 'Wagyu Smash Burger',
+      nameAr: 'واغيو سماش برجر',
+      unitPrice: 500,
+      quantity: 2,
+      modifiers: [],
+      note: '',
+      status: 'queued',
+      printerStation: 'Hot Kitchen',
+    },
+  ];
+  // Subtotal = 1000, 10% rule discount = 100 (900 left), flat promo+points = 150 -> taxable = 750, VAT = 105, total = 855
+  const flatDiscount = getOrderFlatDiscount({ promoDiscountAmount: 100, pointsDiscountAmount: 50 });
+  assert.equal(flatDiscount, 150);
+
+  const totals = computeOrderTotals(items, 10, flatDiscount);
+  assert.equal(totals.subtotal, 1000);
+  assert.equal(totals.discountAmount, 100);
+  assert.equal(totals.flatDiscountAmount, 150);
+  assert.equal(totals.totalDiscountAmount, 250);
+  assert.equal(totals.taxableAmount, 750);
+  assert.equal(totals.vatAmount, 105);
+  assert.equal(totals.total, 855);
+
+  const checks = computeSplitChecks(items, 10, 'equal', 2, undefined, undefined, flatDiscount);
+  assert.equal(checks.reduce((s, c) => s + c.amountDue, 0), 855);
+});
+
+test('computeMaxRedeemablePoints caps points at customer balance and remaining pre-tax total', () => {
+  assert.equal(computeMaxRedeemablePoints(500, 320.75), 320);
+  assert.equal(computeMaxRedeemablePoints(150, 800), 150);
+  assert.equal(computeMaxRedeemablePoints(200, 0), 0);
+  assert.equal(computeMaxRedeemablePoints(0, 500), 0);
+});
+
 
 
 

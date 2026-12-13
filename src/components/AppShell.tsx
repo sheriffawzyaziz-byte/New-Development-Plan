@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   ShoppingBag,
@@ -18,6 +18,10 @@ import {
   X,
   Lock,
   Code2,
+  Cloud,
+  CloudUpload,
+  LogOut,
+  CheckCircle2,
 } from 'lucide-react';
 import type { Branch, CashierUser, Locale, NavSectionId, ThemeMode } from '../types/tallybox';
 import { t } from '../lib/i18n';
@@ -38,6 +42,15 @@ interface AppShellProps {
   pendingQrCount: number;
   lowStockCount: number;
   openOrdersCount: number;
+  cloudAuthReady?: boolean;
+  cloudUserEmail?: string | null;
+  cloudUserDisplayName?: string | null;
+  cloudWorkspaceSeeded?: boolean;
+  cloudSyncing?: boolean;
+  cloudAuthError?: string | null;
+  onSignInGoogle?: () => Promise<void>;
+  onSignOut?: () => Promise<void>;
+  onSeedWorkspaceToCloud?: () => Promise<void>;
   children: React.ReactNode;
 }
 
@@ -57,14 +70,36 @@ export const AppShell: React.FC<AppShellProps> = ({
   pendingQrCount,
   lowStockCount,
   openOrdersCount,
+  cloudAuthReady = false,
+  cloudUserEmail = null,
+  cloudUserDisplayName = null,
+  cloudWorkspaceSeeded = false,
+  cloudSyncing = false,
+  cloudAuthError = null,
+  onSignInGoogle,
+  onSignOut,
+  onSeedWorkspaceToCloud,
   children,
 }) => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [cashierModalOpen, setCashierModalOpen] = useState(false);
+  const [cloudModalOpen, setCloudModalOpen] = useState(false);
   const [selectedCandidateId, setSelectedCandidateId] = useState(activeCashier.id);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
+
+  useEffect(() => {
+    if (!cloudModalOpen && !cashierModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setCloudModalOpen(false);
+        setCashierModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [cloudModalOpen, cashierModalOpen]);
 
   const isAr = locale === 'ar';
 
@@ -344,6 +379,29 @@ export const AppShell: React.FC<AppShellProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => setCloudModalOpen(true)}
+              data-cloud-sync-btn
+              title={cloudUserEmail ?? t(locale, 'cloudSync')}
+              className={`inline-flex items-center gap-1.5 px-2.5 min-h-[38px] rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                cloudUserEmail && cloudWorkspaceSeeded
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15'
+                  : cloudUserEmail
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/15'
+                  : 'border-[var(--tb-ln)] text-[var(--tb-tx)] hover:bg-[var(--tb-s2)]'
+              }`}
+            >
+              <Cloud className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden sm:inline">
+                {cloudUserEmail && cloudWorkspaceSeeded
+                  ? t(locale, 'cloudSynced')
+                  : cloudUserEmail
+                  ? t(locale, 'cloudUploadReady')
+                  : t(locale, 'cloudSync')}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleOpenCashierModal}
               className="hidden md:inline-flex items-center gap-2 px-3 min-h-[38px] rounded-lg border border-[var(--tb-ln)] text-xs font-medium text-[var(--tb-tx)] hover:bg-[var(--tb-s2)] transition-colors whitespace-nowrap shrink-0"
             >
@@ -545,6 +603,142 @@ export const AppShell: React.FC<AppShellProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Cloud Sync & Google Account Modal */}
+      {cloudModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cloud-sync-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCloudModalOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl bg-[var(--tb-s1)] border border-[var(--tb-ln)] p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <Cloud className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                <h2 id="cloud-sync-title" className="text-lg font-bold">
+                  {t(locale, 'cloudSync')}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCloudModalOpen(false)}
+                aria-label={isAr ? 'إغلاق' : 'Close'}
+                className="h-9 w-9 flex items-center justify-center rounded-lg text-[var(--tb-mu)] hover:bg-[var(--tb-s2)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {!cloudUserEmail ? (
+              <div className="space-y-4">
+                <p className="text-sm text-[var(--tb-mu)] leading-relaxed">
+                  {t(locale, 'cloudSignInHint')}
+                </p>
+                {cloudAuthError && (
+                  <p className="text-xs text-rose-500 bg-rose-500/10 border border-rose-500/20 rounded-xl p-3">
+                    {cloudAuthError}
+                  </p>
+                )}
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCloudModalOpen(false)}
+                    className="px-4 min-h-[42px] rounded-xl border border-[var(--tb-ln)] text-sm font-medium hover:bg-[var(--tb-s2)]"
+                  >
+                    {isAr ? 'إغلاق' : 'Close'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!cloudAuthReady || cloudSyncing}
+                    onClick={() => {
+                      void onSignInGoogle?.();
+                    }}
+                    className="inline-flex items-center gap-2 px-4 min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold"
+                  >
+                    <Cloud className="h-4 w-4" />
+                    <span>{t(locale, 'signInGoogle')}</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-[var(--tb-ln)] bg-[var(--tb-bg)] p-3.5 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold truncate">
+                      {cloudUserDisplayName || cloudUserEmail}
+                    </span>
+                    {cloudWorkspaceSeeded && (
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {t(locale, 'cloudSynced')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs text-[var(--tb-mu)] truncate">
+                    {cloudUserEmail}
+                  </div>
+                </div>
+
+                <p className="text-sm text-[var(--tb-mu)] leading-relaxed">
+                  {cloudWorkspaceSeeded
+                    ? t(locale, 'cloudSyncedHint')
+                    : t(locale, 'cloudUnseededHint')}
+                </p>
+
+                {cloudAuthError && (
+                  <p className="text-xs text-rose-500 bg-rose-500/10 border border-rose-500/20 rounded-xl p-3">
+                    {cloudAuthError}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={cloudSyncing}
+                    onClick={() => {
+                      void onSignOut?.();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 min-h-[42px] rounded-xl border border-[var(--tb-ln)] text-sm font-medium hover:bg-[var(--tb-s2)] disabled:opacity-50"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    <span>{t(locale, 'signOut')}</span>
+                  </button>
+
+                  {!cloudWorkspaceSeeded ? (
+                    <button
+                      type="button"
+                      disabled={cloudSyncing}
+                      onClick={() => {
+                        void onSeedWorkspaceToCloud?.();
+                      }}
+                      className="inline-flex items-center gap-2 px-4 min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold"
+                    >
+                      <CloudUpload className="h-4 w-4" />
+                      <span>
+                        {cloudSyncing
+                          ? t(locale, 'uploadingCloud')
+                          : t(locale, 'uploadWorkspaceCloud')}
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setCloudModalOpen(false)}
+                      className="px-4 min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold"
+                    >
+                      {isAr ? 'تم' : 'Done'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
